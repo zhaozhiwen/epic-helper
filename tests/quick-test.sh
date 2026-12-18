@@ -252,6 +252,17 @@ DATA="${TMP}/cc/plugins/data/epic-helper-epic-helper"
 "${asclaude[@]}" "${RUN}" install --tag 99.99.0-stable >/dev/null 2>&1 \
   && bad "install accepted a tag absent from cvmfs without --allow-download" || ok "install refuses a big download without --allow-download"
 [[ ! -e "${DATA}/eic-shell/99.99.0-stable" ]] && ok "refused install created nothing" || bad "refused install left a prefix"
+out="$("${asclaude[@]}" "${RUN}" install --tag 99.99.0-stable 2>&1)"
+grep -q "5 GB download, 30 min, 25 GB temporary space" <<<"${out}" && ok "download refusal states the measured cost" || bad "refusal text: ${out}"
+NOCV="${TMP}/epic-run-nocvmfs"; sed 's|^CVMFS_IMAGES=.*|CVMFS_IMAGES="/nonexistent/cvmfs"|' "${RUN}" > "${NOCV}"; chmod +x "${NOCV}"
+mkdir -p "${TMP}/apt-tmp" "${TMP}/apt-cache"
+out="$(APPTAINER_TMPDIR="${TMP}/apt-tmp" APPTAINER_CACHEDIR="${TMP}/apt-cache" "${NOCV}" doctor 2>&1)"
+grep -q "^temp space: .* at ${TMP}/apt-tmp " <<<"${out}" && grep -q "^image cache: .* at ${TMP}/apt-cache " <<<"${out}" \
+  && ok "doctor without cvmfs reports temp space and the apptainer cache" || bad "doctor without cvmfs: ${out}"
+sed -i 's/^NOCVMFS_TMP_GB=.*/NOCVMFS_TMP_GB=999999999/' "${NOCV}"
+out="$(APPTAINER_TMPDIR="${TMP}/apt-tmp" APPTAINER_CACHEDIR="${TMP}/apt-cache" "${NOCV}" doctor 2>&1)" && rc=0 || rc=$?
+(( rc != 0 )) && grep -q "export APPTAINER_TMPDIR and TMPDIR" <<<"${out}" \
+  && ok "doctor flags too little temp space for a no-cvmfs build" || bad "short temp space not flagged: rc=${rc}"
 "${asclaude[@]}" "${RUN}" install --tag 26.12-stable >/dev/null 2>&1 \
   && bad "install accepted a floating tag" || ok "install rejects a floating YY.MM-stable tag"
 ( cd "${WS}" && ALLOW_DOWNLOAD=1 "${asclaude[@]}" "${RUN}" init --tag 99.99.0-stable ) >/dev/null 2>&1 \

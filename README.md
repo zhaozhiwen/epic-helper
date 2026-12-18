@@ -8,7 +8,7 @@
 
 ## Requirements
 
-- Linux with apptainer or singularity, and ideally `/cvmfs`, which avoids a download of about 13 GB.
+- Linux with apptainer or singularity, and ideally `/cvmfs`. Without it, setup pulls and builds the image on your machine: about 5 GB download, 30 minutes, 25 GB of temporary disk and 15 GB kept (the image plus apptainer's cache).
 - bash and curl. Python 3 with PyYAML is needed only to run the tests.
 
 ## Install
@@ -58,7 +58,7 @@ Every run lands in `study/<name>/runs/<id>/`, with a `config.json` that records 
 
 ## Known limitations
 
-- Tested only on Linux with apptainer and cvmfs.
+- Tested only on Linux with apptainer, with and without cvmfs. macOS (Docker) is untested.
 - Each workspace stays on the stable tag it was set up with, because nightly results cannot be reproduced ([why and how to change it](docs/usage.md#why-a-pinned-stable-tag)).
 - Full-detector simulation needs about 2.5 GB of memory.
 - `simulate --generate` covers Pythia 8 neutral-current DIS only.

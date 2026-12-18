@@ -36,4 +36,5 @@
 
 ## Not covered yet
 
-- The macOS/Docker and no-cvmfs install paths.
+- The macOS/Docker install path.
+- The no-cvmfs install path has no automated test: it pulls 5 GB and takes 30 minutes. It was checked once by hand on 2026-12-18 (a Claude Code session on a host without cvmfs, setup and a 10-event study, PASS); `quick-test.sh` covers its refusal text and the `doctor` space checks.

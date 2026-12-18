@@ -17,7 +17,7 @@ source "${REPO}/tests/lib.sh"
 for c in claude codex apptainer git python3; do require "$c"; done
 CVMFS_TAG="$(sed -n 's/^EIC_TAG="\(.*\)"/\1/p' "${REPO}/scripts/epic-run")"
 [[ -d "/cvmfs/singularity.opensciencegrid.org/eicweb/eic_xl:${CVMFS_TAG}" ]] \
-  || fail "needs cvmfs with eic_xl:${CVMFS_TAG} (otherwise init would download ~13 GB)"
+  || fail "needs cvmfs with eic_xl:${CVMFS_TAG} (otherwise init would pull and build the image: 5 GB download, 30 min)"
 CAP=(nice -n 19)
 systemd-run --user --scope -q true 2>/dev/null \
   && CAP=(systemd-run --user --scope -q -p "MemoryMax=${EPIC_TEST_MEM:-3G}" -p MemorySwapMax=0 nice -n 19)
@@ -61,6 +61,8 @@ for t in claude codex; do
   [[ "${sh}" == "${FAKE_HOME}/.${t}/plugins/data/${DATA}/eic-shell/${CVMFS_TAG}/eic-shell" && -x "${sh}" ]] \
     || fail "${t}: eic-shell not installed in the fake ${t} data dir: ${sh}"
   grep -qx "tag=${CVMFS_TAG}" "${ws}/.epic-workspace" || fail "${t}: marker tag is not ${CVMFS_TAG}"
+  grep -q "Container deployment successful\|eic-shell" "$(dirname "${sh}")/install.log" 2>/dev/null \
+    || fail "${t}: no installer log at $(dirname "${sh}")/install.log"
   pass "${t}: init installed eic-shell into the ${t} data dir and wrote the workspace"
 
   out="$( cd "${ws}/study" && iso "${v}" "${L}" info )"

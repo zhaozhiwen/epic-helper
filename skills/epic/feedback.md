@@ -16,7 +16,7 @@ Offer it as one line at the end of the Step 4 report (or after reporting a failu
 
 1. `"$EPIC_RUN" feedback [<run dir>] --title "<short title>"` writes `feedback/<time>-<slug>.md`: versions, tag, runtime, and for a run its stage table, the command and error lines of the stage that failed (or had the most errors). Paths, the host name, the user name and emails are already replaced.
 2. Fill in the three sections in that file, one or two sentences each: what the user asked (the kind of task, not their unpublished physics), what happened, what would have helped. Delete the HTML comments.
-3. Show the whole draft to the user and ask, with numbered options:
+3. Show the whole draft to the user and ask, with these options (numbered on Codex; plain labels in `AskUserQuestion`):
    1. **Send it** to the epic-helper issues.
    2. **Edit it** first (say what to change).
    3. **Don't send** (the draft stays in `feedback/`; delete it if they want).

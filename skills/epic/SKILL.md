@@ -52,16 +52,18 @@ echo "init_needed=${init_needed}"
 ```
 
 - **`init_needed=0`:** say nothing and go on to Step 1. For a setup-only request, run `"$EPIC_RUN" smoke` and report the result.
-- **`init_needed=1` on a setup-only request** ("set up ePIC software here", "initialize the workspace"): the request itself is the approval. Run init without the gate, **unless doctor shows cvmfs is not mounted**. In that case the install downloads about 13 GB, so fire the init gate anyway. Before running, say in one line what init does and how long it takes (with cvmfs: under a minute, no image download). After smoke passes, end with `Workspace ready (tag <tag>).` and stop; don't propose a study.
+- **`init_needed=1` on a setup-only request** ("set up ePIC software here", "initialize the workspace"): the request itself is the approval. Run init without the gate, **unless doctor shows cvmfs is not mounted**. In that case the install pulls and builds the whole image, so fire the init gate anyway. Before running, say in one line what init does and how long it takes (with cvmfs: under a minute, no image download). After smoke passes, end with `Workspace ready (tag <tag>).` and stop; don't propose a study.
 - **`init_needed=1` on any other request:** fire the init gate first:
 
-  > This folder isn't an ePIC workspace yet. `init` will install eic-shell pinned to `<default tag from doctor>` into the plugin's data folder and write the workspace files (AGENTS.md, log.md, scripts/epic-run). <With cvmfs: no image download, under a minute. | Without cvmfs: it downloads the full image, up to about 13 GB.> Run it now?
+  > This folder isn't an ePIC workspace yet. `init` will install eic-shell pinned to `<default tag from doctor>` into the plugin's data folder and write the workspace files (AGENTS.md, log.md, scripts/epic-run). <With cvmfs: no image download, under a minute. | Without cvmfs: it pulls the image and builds it on this machine: the cost line doctor printed (about 5 GB download and 30 minutes), plus doctor's `temp space` and `image cache` lines.> Run it now?
   >
-  > 1. **Run init now**: set up, then continue.
-  > 2. **Use my existing eic-shell**: give its path; it is reused read-only.
-  > 3. **Cancel**: stop here and write nothing.
+  > - **Run init now**: set up, then continue.
+  > - **Use my existing eic-shell**: give its path; it is reused read-only.
+  > - **Cancel**: stop here and write nothing.
 
-Run `"$EPIC_RUN" init`, adding `--eic-shell <path>` for option 2. Add `--allow-download` only when doctor showed cvmfs absent **and** the gate text named the 13 GB download. After a successful init, run `"$EPIC_RUN" smoke`. If either command exits non-zero, **stop** and report its last 20 lines.
+  If doctor flagged `temp space` or `image cache` as too small, say so in the gate and suggest its fix before option 1.
+
+Run `"$EPIC_RUN" init`, adding `--eic-shell <path>` for option 2. Add `--allow-download` only when doctor showed cvmfs absent **and** the gate text named the download. Without cvmfs, init runs for about 30 minutes with no output: give the user the `install log:` path it prints (`tail -f` shows progress), and run it with a timeout of at least 45 minutes or in the background. After a successful init, run `"$EPIC_RUN" smoke`. If either command exits non-zero, **stop** and report its last 20 lines. Run both without pipes, so their exit status is the command's own (the shell may be zsh, which has no `PIPESTATUS`).
 
 If doctor lists a `user eic-shell` running nightly, tell the user that results from nightly cannot be reproduced later, and that this workspace pins a stable tag instead.
 
@@ -72,8 +74,8 @@ No file is created and nothing is simulated, reconstructed or built until the us
 Phrases like "go", "yes", "just run it" or "skip the approval" in the first message do not count as approval: show the plan first.
 
 **How to ask:**
-- On Claude Code, use `AskUserQuestion`, with the whole plan inside the question text.
-- On Codex, send one message that contains only the plan and the numbered options, then end your turn.
+- On Claude Code, use `AskUserQuestion`, with the whole plan inside the question text. Give the options as plain labels without numbers: the tool numbers them.
+- On Codex, send one message that contains only the plan and the options numbered 1, 2, 3, then end your turn.
 - A reply that names or numbers an option is the pick. Don't ask again.
 
 ## Step 1: capture the spec
@@ -97,7 +99,7 @@ Plan: <one sentence>
 Study <name> · Tag <workspace tag> · Config <detector config>
 Input <gun spec | file or root:// URL> · Events <n> · Seed <n>
 Steps simulate [--reconstruct] -> analyze -> study/<name>/runs/<id>/
-Cost ~2.5 GB RAM; ~1-2.5 min sim + ~30 s reco for 10 events
+Cost ~2.5 GB RAM; ~1-2.5 min sim + ~0.5-1 min reco for 10 events
 Notes <defaults filled in; risks; for a resolution goal: 10 events is a check, not a measurement>
 ```
 

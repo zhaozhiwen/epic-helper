@@ -20,7 +20,7 @@
   - BNL: `/eic/data` (6 TB) and `/gpfs02/eic/DATA` (400 TB), plus a planned 1 PB S3 or XRootD pool.
   - JLab: 5 TB volatile and 5 TB cache with automatic deletion; XRootD available.
 - **Other services:** CernVM-FS (Stratum 0 at BNL, Stratum 1 at JLab), which is what lets this plugin use the image without a download; Globus for transfers at both labs.
-- **For this plugin:** nothing here changes how `epic-run` works. It runs on any host with apptainer or Docker; cvmfs avoids the 13 GB image pull. Campaign files are read anonymously through XRootD (`file-access.md`), with no lab account.
+- **For this plugin:** nothing here changes how `epic-run` works. It runs on any host with apptainer or Docker; cvmfs avoids pulling and building the image (5 GB download, 30 min; `tutorial-setting-up-environment.md`). Campaign files are read anonymously through XRootD (`file-access.md`), with no lab account.
 
 ## Beam conditions note
 

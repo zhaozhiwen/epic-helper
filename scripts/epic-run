@@ -160,7 +160,8 @@ cmd_doctor() {
     echo "  fix: pick a tag listed by: ls ${CVMFS_IMAGES} | grep ${EIC_CONTAINER}"
     problems=$((problems + 1))
   else
-    echo "cvmfs:         not mounted -> install downloads the full image (up to ~13 GB)"
+    echo "cvmfs:         not mounted -> install pulls the image and builds it here: ${NOCVMFS_COST}"
+    no_cvmfs_space || problems=$((problems + 1))
   fi
   if try_resolve_data_dir "${tag}"; then
     sh="$(prefix_for_tag "${tag}")/eic-shell"
@@ -180,6 +181,34 @@ cmd_doctor() {
   [[ -n "${mem_gb}" ]] && echo "memory:        ${mem_gb} GB available"
   echo "doctor:        ${problems} problem(s)"
   (( problems == 0 ))
+}
+
+# Measured 2026-12-18 on a host without cvmfs (eic_xl:26.12.0-stable): the installer's
+# prebuilt-image URL returned 404, so it fell back to pulling the Docker layers (5.1 GB)
+# and building the SIF locally: /tmp dropped by 24 GB at the peak, the apptainer cache
+# kept 9.9 GB, the SIF is 4.5 GB, and the whole install took 29 min.
+NOCVMFS_COST="about 5 GB download, 30 min, 25 GB temporary space, 10 GB apptainer cache, 4.5 GB image"
+NOCVMFS_TMP_GB=25
+NOCVMFS_CACHE_GB=10
+
+free_gb() { local d="$1"; while [[ ! -d "${d}" ]]; do d="$(dirname "${d}")"; done
+  df -Pk "${d}" 2>/dev/null | awk 'NR==2{print int($4 / 1024 / 1024)}'; }
+
+# Without cvmfs, the build's temporary files and the apptainer layer cache are the
+# real disk cost, not the plugin data dir. Prints both and fails if either is short.
+no_cvmfs_space() {
+  local tmp="${APPTAINER_TMPDIR:-${TMPDIR:-/tmp}}" cache="${APPTAINER_CACHEDIR:-${HOME}/.apptainer/cache}" ok=0 g
+  g="$(free_gb "${tmp}")"
+  echo "temp space:    ${g:-?} GB free at ${tmp} (the image build needs about ${NOCVMFS_TMP_GB} GB)"
+  if [[ -n "${g}" ]] && (( g < NOCVMFS_TMP_GB )); then
+    echo "  fix: before init, export APPTAINER_TMPDIR and TMPDIR to a folder on a larger local disk"; ok=1
+  fi
+  g="$(free_gb "${cache}")"
+  echo "image cache:   ${g:-?} GB free at ${cache} (keeps about ${NOCVMFS_CACHE_GB} GB of layers)"
+  if [[ -n "${g}" ]] && (( g < NOCVMFS_CACHE_GB )); then
+    echo "  fix: export APPTAINER_CACHEDIR to a folder with more space before init"; ok=1
+  fi
+  return "${ok}"
 }
 
 cmd_install() {
@@ -205,7 +234,7 @@ cmd_install() {
   (( CAN_INSTALL )) || die "no single agent tool detected, so no install; run it from Claude Code or Codex"
   container_runtime >/dev/null || die "no apptainer, singularity or docker on PATH (see 'epic-run doctor')"
   if [[ ! -d "${CVMFS_IMAGES}/${EIC_CONTAINER}:${tag}" ]] && (( ! allow_download )); then
-    die "${EIC_CONTAINER}:${tag} is not on cvmfs here, so the installer would download the full image (up to ~13 GB). Re-run with --allow-download once the user approves."
+    die "${EIC_CONTAINER}:${tag} is not on cvmfs here, so the installer would pull and build the image (${NOCVMFS_COST}). Re-run with --allow-download once the user approves."
   fi
   command -v curl >/dev/null 2>&1 || die "curl not found on PATH"
   mkdir -p "${prefix}" 2>/dev/null \
@@ -214,10 +243,15 @@ cmd_install() {
   log "downloading installer ${INSTALLER_URL} -> ${installer}"
   curl -fsSL -o "${installer}" "${INSTALLER_URL}" \
     || die "cannot download ${INSTALLER_URL} (no network? On Codex, allow network access for this command)"
+  local ilog="${prefix}/install.log" cvmfs=1
+  [[ -d "${CVMFS_IMAGES}/${EIC_CONTAINER}:${tag}" ]] || cvmfs=0
   log "installing ${EIC_CONTAINER}:${tag} into ${prefix}"
-  (cd "${prefix}" && bash "${installer}" -p "${prefix}" -c "${EIC_CONTAINER}" -v "${tag}") >&2 \
-    || die "the official installer failed (output above)"
-  [[ -x "${prefix}/eic-shell" ]] || die "installer finished but ${prefix}/eic-shell is missing"
+  log "install log: ${ilog}"
+  (( cvmfs )) || log "no cvmfs: pulling and building the image (${NOCVMFS_COST}); follow it with: tail -f ${ilog}"
+  (cd "${prefix}" && bash "${installer}" -p "${prefix}" -c "${EIC_CONTAINER}" -v "${tag}") > "${ilog}" 2>&1 \
+    || { tail -20 "${ilog}" >&2; die "the official installer failed (last 20 lines above; full log ${ilog})"; }
+  [[ -x "${prefix}/eic-shell" ]] || die "installer finished but ${prefix}/eic-shell is missing (log ${ilog})"
+  (( cvmfs )) || log "done. The apptainer cache (${APPTAINER_CACHEDIR:-${HOME}/.apptainer/cache}) now holds this image's layers; 'apptainer cache clean' frees them, together with every other cached image."
   printf 'eic-shell: %s\n' "${prefix}/eic-shell"
 }
 
@@ -888,7 +922,8 @@ Host-only (no container):
 Setup:
   install [--tag T] [--allow-download]
                             install eic-shell for tag T (default ${EIC_TAG}) into the
-                            plugin data dir; refuses a non-cvmfs (~13 GB) pull
+                            plugin data dir; without cvmfs, refuses to pull and
+                            build the image (~5 GB download, 30 min, 25 GB temp)
                             without --allow-download
   init [--tag T] [--eic-shell PATH] [--allow-download] [--force]
                             make the current folder a workspace pinned to one tag
