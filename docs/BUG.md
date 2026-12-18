@@ -11,6 +11,7 @@ Bugs found in the ePIC software stack and its documentation while building epic-
 | 5 | [`abconv` validation plots need more than 2.6 GB](#5-abconv-validation-plots-need-more-than-26-gb) | eic/afterburner | open, not reported; workaround |
 | 6 | [`abconv` in the image has no `--seed` and repeats one random sequence](#6-abconv-in-the-image-has-no---seed-and-repeats-one-random-sequence) | eic/afterburner, eic/containers | open, not reported; documented |
 | 7 | [Far-forward off-momentum reconstruction works only for 130 GeV protons](#7-far-forward-off-momentum-reconstruction-works-only-for-130-gev-protons) | eic/EICrecon | open, not reported; documented |
+| 8 | [Without cvmfs, the installer's prebuilt-image download always fails](#8-without-cvmfs-the-installers-prebuilt-image-download-always-fails) | eic/eic-shell | open, not reported; documented |
 
 ## 1. The second sourcing of `/etc/eic-env.sh` drops the epic libraries
 
@@ -150,4 +151,19 @@ After the environment is set up, re-source the `thisepic.sh` that the first pass
 - **Cause:** `src/detectors/FOFFMTRK/FOFFMTRK.cc` (v1.44.0) registers one `MatrixTransferStatic` config, `nomMomentum = 130.0`. `MatrixTransferStatic.cc` takes the beam proton's pz from `MCParticles` (generator status 4) and accepts a matrix within 5 %. The Roman pots (`RPOTS.cc`) have matrices for 41, 100, 130 and 275 GeV.
 - **Reproduce:** `epic-run simulate t --generate pythia8-dis --beams 10x100 --events 3 --reconstruct`, then `grep -c "No matrix found" study/t/runs/*/reconstruct.log`.
 - **Workaround:** none in epic-helper. The skill tells users the off-momentum and Lambda collections are missing at proton energies other than 130 GeV.
+
+## 8. Without cvmfs, the installer's prebuilt-image download always fails
+
+- **Status:** open and not reported. The suggested target repository is eic/eic-shell, which serves both `install.sh` (get.epic-eic.org) and the `install.py` it downloads (https://eic.github.io/eic-shell/install.py).
+- **Found:** 2026-12-18, on a Linux host with apptainer 1.6.0 and no cvmfs, during `epic-run init --allow-download` for `eic_xl:26.12.0-stable`.
+- **Symptom:** the install log shows `WARNING: failed to retrieve container artifact`, then `Attempting alternative download from docker registry`. The fallback, `singularity pull docker://eicweb/eic_xl:26.12.0-stable`, works, but it downloads 48 layers (5.14 GB) and builds the SIF on the user's machine. That took 28 min 45 s in total (about 22 min of `mksquashfs`), used up to 24 GB of `/tmp`, and left 9.9 GB in `~/.apptainer/cache`. The user gets no warning that the cheaper path failed.
+- **Cause:** without cvmfs, `install.sh` runs `install.py`, which first downloads a prebuilt SIF from `https://eicweb.phy.anl.gov/api/v4/projects/290/jobs/artifacts/<ref>/raw/build/<img>.sif?job=<img>:singularity:default`. Project 290 still exists, but it is the old `containers/eic_container` GitLab project. The artifact URL returns HTTP 404 for every ref checked on 2026-12-18: `v26.12.0-stable`, `v26.09.0-stable`, `v25.08.0-stable`, and `master` with the nightly job. The images are now built from github.com/eic/containers.
+- **Reproduce:**
+  ```bash
+  curl -sI "https://eicweb.phy.anl.gov/api/v4/projects/290/jobs/artifacts/v26.12.0-stable/raw/build/eic_xl.sif?job=eic_xl:singularity:default" | head -1
+  # HTTP/1.1 404 Not Found
+  ```
+- **Impact:** every host without cvmfs pays the slow local build, and the step that fails is silent. Hosts with a small `/tmp` or a home quota can fail late, after the download.
+- **Workaround in epic-helper:** `doctor` checks free space in the apptainer temp folder and cache before init, the init gate states the measured cost (5 GB download, 30 minutes, 25 GB temporary space), and the installer's output goes to `install.log` so the user can follow it.
+- **Suggested fix:** point `install.py` at a location that serves current SIF images, or drop the artifact step and go straight to the Docker pull, printing its cost before starting.
 
