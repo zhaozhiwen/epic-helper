@@ -65,7 +65,7 @@ Open issues that no test catches yet go in `BACKLOG.md`; remove an item once it 
 - **Reco chain test** (`tests/reco-chain-test.sh`): a real `dev get eicrecon` and `dev build eicrecon`, `simulate --reconstruct --dev eicrecon`, and a marker added to eicrecon's `main()` that must show up after a rebuild. About 16 minutes (an 11-min build), 3 GB, network. Run it on request, or after changes to the `dev/EICrecon` code or its prelude.
 - **Install test** (`tests/install-test.sh`): the real `claude plugin` and `codex plugin` install of the working tree, in a sandbox with a fake HOME, then the installed plugin is driven without a model.
   - It needs cvmfs and network access, and takes about 2 minutes.
-  - Run it after changes to manifests, the launcher, `init`, or file layout.
+  - Run it after changes to manifests, the launcher, `init`, or file layout. After a push, `--from-github` checks the published repository the same way.
 - **Agent test** (`tests/agent-test.sh`): a real session for each tool, driven by a subagent playing a new user. It costs model calls and carries the login over.
   - Run it when `skills/` or the flow changes, one tool at a time.
 - **Never run full statistics without asking.** A new workflow is tested with 1 to 10 events first; the wrapper itself refuses more than 1000 events without `--large`.

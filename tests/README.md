@@ -22,6 +22,7 @@
   - **Claude Code only:** one real 1-event `simulate --reconstruct` and `analyze`.
   - **At the end:** your real `~/.claude` and `~/.codex` epic-helper state must be unchanged.
   - It needs cvmfs and network access, because it downloads the official installer. It takes about 2 minutes; `EPIC_TEST_KEEP=1` keeps the sandbox.
+  - **`--from-github`** installs from the published repository with the README's commands instead, and compares the installed tree with a fresh clone of `main`. Codex keeps a `.git/` folder in that install; it is not counted.
 
 - **`tests/agent-test.sh`** runs one real Claude Code or Codex session in the same kind of sandbox, driven by a subagent that plays a new user. The subagent's brief is `tests/agent-test-prompt.md`.
   - **Flow:** `setup` → `start <dir> <tool> [scenario]` → the subagent follows `<dir>/agent-<tool>.md` → `verify <dir> <tool> [scenario]` → `cleanup <dir>`.
@@ -35,5 +36,4 @@
 
 ## Not covered yet
 
-- Installing from the published marketplace rather than the working tree (needs a push).
 - The macOS/Docker and no-cvmfs install paths.

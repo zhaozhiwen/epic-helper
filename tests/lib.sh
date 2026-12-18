@@ -59,7 +59,7 @@ plugin_copy() {
       [[ -e "${f}" || -L "${f}" ]] && cp -P --parents "${f}" "${PLUGIN_COPY}/"; done )
   [[ -x "${PLUGIN_COPY}/scripts/epic-run" ]] || fail "plugin copy lacks scripts/epic-run"
   COPY_FILES="$(find "${PLUGIN_COPY}" -type f | wc -l)"
-  pass "plugin copy from the working tree (${COPY_FILES} files)"
+  pass "plugin copy from $1 (${COPY_FILES} files)"
 }
 
 declare -A WRAPPER VAR

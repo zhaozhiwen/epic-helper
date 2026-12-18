@@ -6,7 +6,10 @@
 # Heavy steps: smoke for each tool, one real 1-event simulate --reconstruct +
 # analyze for Claude Code only, under a systemd MemoryMax scope (EPIC_TEST_MEM, 3G).
 # EPIC_TEST_KEEP=1 keeps the sandbox. Takes about 2 minutes.
+# --from-github: install with the README's commands from the published repository
+# instead, and compare the installed tree with a fresh clone of its main branch.
 set -euo pipefail
+FROM_GITHUB=0; [[ "${1:-}" == "--from-github" ]] && FROM_GITHUB=1
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/lib.sh
@@ -23,9 +26,17 @@ new_sandbox epic-install
 STATE_BEFORE="$(state_sum)"
 DATA=epic-helper-epic-helper
 
-log "setup: clean Claude Code + Codex, plugin from the working tree"
-plugin_copy "${REPO}"
-install_plugin "${PLUGIN_COPY}"
+if (( FROM_GITHUB )); then
+  URL="https://github.com/$(sed -n 's/^FEEDBACK_REPO="\(.*\)"/\1/p' "${REPO}/scripts/epic-run")"
+  log "setup: clean Claude Code + Codex, plugin from ${URL}"
+  git clone -q --depth 1 "${URL}" "${SCRATCH}/clone" || fail "cannot clone ${URL}"
+  plugin_copy "${SCRATCH}/clone"
+  install_plugin "${URL}"
+else
+  log "setup: clean Claude Code + Codex, plugin from the working tree"
+  plugin_copy "${REPO}"
+  install_plugin "${PLUGIN_COPY}"
+fi
 
 for t in claude codex; do
   W="${WRAPPER[$t]}"; ROOT="$(dirname "$(dirname "${W}")")"; v="${VAR[$t]}"
@@ -36,7 +47,7 @@ for t in claude codex; do
            templates/study/AGENTS.md reference/README.md scripts/epic_stage.py; do
     [[ -s "${ROOT}/${f}" ]] || fail "${t}: installed tree lacks ${f}"
   done
-  n="$(find "${ROOT}" -type f | wc -l)"
+  n="$(find "${ROOT}" -type f -not -path '*/.git/*' | wc -l)"   # Codex keeps .git/ from a git source
   [[ "${n}" == "${COPY_FILES}" ]] || fail "${t}: installed tree has ${n} files, the copy ${COPY_FILES} (nested or missing files)"
   pass "${t}: installed tree complete (${n} files, no nested copy)"
 
