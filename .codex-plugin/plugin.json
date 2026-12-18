@@ -1,7 +1,7 @@
 {
   "name": "epic-helper",
   "description": "Run the ePIC (EIC) software stack from plain language: an orchestrator skill drives scripts/epic-run, which sets up a pinned eic-shell (eic_xl stable tag) and runs commands in the container. Same repo as the Claude Code plugin; this manifest is the Codex CLI surface.",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "author": {
     "name": "Zhiwen Zhao"
   },

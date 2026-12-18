@@ -4,7 +4,7 @@
 
 > **New to the ePIC software?** Start with the **[ePIC software guide](docs/epic-software-guide.md)**: what the stack is made of, how simulation, reconstruction and analysis fit together, and how to run or change each piece, with or without this plugin.
 
-**Status: v0.0.1.** Setup, simulation, reconstruction, analysis and the developer workflows are checked against `eic_xl:26.12.0-stable`.
+**Status: v0.0.2.** Setup, simulation, reconstruction, analysis and the developer workflows are checked against `eic_xl:26.12.0-stable`.
 
 ## Requirements
 
