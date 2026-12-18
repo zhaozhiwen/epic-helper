@@ -135,6 +135,8 @@ Ask in plain language, for example:
 - It runs npsim, then eicrecon, then a short analysis.
 - It saves everything in `study/<name>/runs/<id>/`, with a `config.json` that records the exact commands, the seed and the image.
 
+Its commands and limitations are in [usage.md](usage.md).
+
 ### 4b. By hand
 
 **Start a shell** where the detector libraries are loaded:
@@ -233,7 +235,7 @@ The image is read-only and is never modified.
 
 ### 5a. The detector geometry (epic) [checked]
 
-**With the epic-helper plugin,** `epic-run dev get epic` clones epic at the image's version into `dev/epic`, `epic-run dev build epic` builds it, `dev overlaps --config <c>` and `dev display --config <c>` check it, and `simulate ... --dev epic` runs on it, refusing a geometry edited since its last build (see the README). The rest of this section is how to do it by hand.
+**With the epic-helper plugin,** `epic-run dev get epic` clones epic at the image's version into `dev/epic`, `epic-run dev build epic` builds it, `dev overlaps --config <c>` and `dev display --config <c>` check it, and `simulate ... --dev epic` runs on it, refusing a geometry edited since its last build (see [usage.md](usage.md)). The rest of this section is how to do it by hand.
 
 ```bash
 git clone https://github.com/eic/epic && cd epic
@@ -259,7 +261,7 @@ source install/bin/thisepic.sh epic_craterlake    # DETECTOR_PATH now points at 
 
 ### 5b. Reconstruction (EICrecon) [checked]
 
-**With the epic-helper plugin,** `epic-run dev get eicrecon` clones EICrecon at the image's version into `dev/EICrecon`, `epic-run dev build eicrecon` builds it, and `simulate ... --reconstruct --dev eicrecon` or `reconstruct <run> --dev eicrecon` runs it, refusing a build edited since it was made (see the README). The rest of this section is how to do it by hand.
+**With the epic-helper plugin,** `epic-run dev get eicrecon` clones EICrecon at the image's version into `dev/EICrecon`, `epic-run dev build eicrecon` builds it, and `simulate ... --reconstruct --dev eicrecon` or `reconstruct <run> --dev eicrecon` runs it, refusing a build edited since it was made (see [usage.md](usage.md)). The rest of this section is how to do it by hand.
 
 ```bash
 git clone --branch v1.44.0 https://github.com/eic/EICrecon && cd EICrecon   # the version in your image
@@ -277,7 +279,7 @@ source install/bin/eicrecon-this.sh               # eicrecon now runs your build
 - **One plugin per detector** (`src/detectors/<DET>/`) registers its factories and their default parameters.
 - **Parameters** can be changed at run time with no rebuild. For example, `-PEEMC:EcalEndcapNIslandClusters:scaleFactor=0.97`; `eicrecon -c` lists them all.
 
-**With the epic-helper plugin,** `epic-run dev new-plugin <name> [--factory]` writes the two starters shown below, `epic-run dev build <name>` builds them, and `simulate --reconstruct --plugins <name>` runs them, refusing a plugin edited since its last build (see the README). The rest of this section is how to do it by hand.
+**With the epic-helper plugin,** `epic-run dev new-plugin <name> [--factory]` writes the two starters shown below, `epic-run dev build <name>` builds them, and `simulate --reconstruct --plugins <name>` runs them, refusing a plugin edited since its last build (see [usage.md](usage.md)). The rest of this section is how to do it by hand.
 
 **Your own analysis plugin [checked]:** you don't need an EICrecon source build for this; the plugin builds against the EICrecon in the image. The tutorial's plugin generator, `eicmkplugin.py`, is no longer in the image, so start from this minimal example. It histograms the momentum of every reconstructed charged particle.
 

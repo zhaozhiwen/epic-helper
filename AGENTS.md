@@ -11,7 +11,7 @@ Maintainer rules for this repository. Edit `AGENTS.md`, which Codex reads. `CLAU
 2. This file.
 3. `PLAN.md`: phases and scope.
 
-Open issues that no test catches yet go in `BACKLOG.md`; remove an item once it is fixed. These three files are gitignored. `README.md` is for users and lists the known limitations.
+Open issues that no test catches yet go in `BACKLOG.md`; remove an item once it is fixed. These three files are gitignored. `README.md` is the short entry for users; `docs/usage.md` is the plugin manual and holds the full list of known limitations.
 
 ## Non-negotiables
 
@@ -46,7 +46,7 @@ Open issues that no test catches yet go in `BACKLOG.md`; remove an item once it 
 - `reference/`: dated digests of ePIC docs and tutorials. Start from `reference/README.md`, which is the index.
 - `tests/`: lints and tiered tests. `tests/README.md` explains each tier.
 - `.github/ISSUE_TEMPLATE/agent-feedback.md`: the issue template that `epic-run feedback --send` links to. It is a template, not CI.
-- `docs/`: the user-facing design doc and guide, plus `docs/BUG.md`, the one place to record upstream bugs (ePIC software or documentation), each with status, reproduction and workaround.
+- `docs/`: the user-facing design doc, guide and plugin manual (`usage.md`), plus `docs/BUG.md`, the one place to record upstream bugs (ePIC software or documentation), each with status, reproduction and workaround.
 
 ## Tests
 

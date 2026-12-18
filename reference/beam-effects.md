@@ -1,6 +1,6 @@
 # Beam effects for EIC simulation: digest
 
-- **Source:** J. Adam, E.-C. Aschenauer, M. Diefenthaler, Y. Furletova, J. Huang, A. Jentsch, B. Page, "Accelerator and beam conditions critical for physics and detector simulations for the Electron-Ion Collider", note dated July 11, 2021 (26 pages), linked from the beam-conditions page (see `computing-and-beam-conditions.md`).
+- **Source:** J. Adam, E.-C. Aschenauer, M. Diefenthaler, Y. Furletova, J. Huang, A. Jentsch, B. Page, "Accelerator and beam conditions critical for physics and detector simulations for the Electron-Ion Collider", note dated July 11, 2021 (26 pages), https://github.com/eic/documents/blob/master/reports/general/Note-Simulations-BeamEffects.pdf, linked from the beam-conditions page (see `computing-and-beam-conditions.md`).
 - **Read:** 2026-12-17
 - **Status:** the physics and the two implementations are still the ones in use; `runBeamShapeHepMC` (its PYTHIA-8 method) is in the 26.12.0 image and was run (`event-generators.md`). The **numbers are from the 2021 CDR** tables 3.3–3.5 and may be superseded: the tool in the image now has more beam settings (for example 10x130, 10x250, early science) than the note.
 
