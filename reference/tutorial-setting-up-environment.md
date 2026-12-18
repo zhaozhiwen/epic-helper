@@ -16,7 +16,7 @@
 - **verified (script read):** the installer adds these bind paths when they exist: `/w /work /media /scratch /volatile /cache /cvmfs /gpfs*`, plus the top-level directory of the prefix.
 - **verified (script read):** the macOS and arm64 install uses Docker. The plugin does not test that path.
 
-## Image contents (`eic_xl:26.12-stable`)
+## Image contents (`eic_xl:26.12.0-stable`)
 
 - **on disk:** `/opt/local/bin` contains `npsim`, `ddsim`, `eicrecon`, `dd_web_display`, `eic-info`, `eic-mcp` and `rucio-eic-mcp`.
 - **on disk:** `/opt/detector/` holds `epic-26.08.0` through `epic-26.12.0`, plus `epic-main`.
@@ -43,7 +43,7 @@
 
 - **unverified:** episode 02 says the prompt is `jug_dev>` and that `which ddsim` gives `/opt/local/bin/ddsim`. The binary's location is confirmed on disk; the prompt text is not checked.
 - **unverified:** `eic-shell --upgrade` matters only without cvmfs. With cvmfs it upgrades just the launcher script, because cvmfs updates the image every 24 hours.
-- **unverified:** episode 03 describes the GitHub workflow for EICrecon (clone, build inside the container, `clang-format`, open a pull request). That belongs to Phase 3 (developers).
+- **unverified:** episode 03 describes the GitHub workflow for EICrecon (clone, build inside the container, `clang-format`, open a pull request). For developer work, see `reconstruction-eicrecon.md`.
 
 ## Verified at run time (2026-12-16, `26.12.0-stable`, `epic-run smoke`)
 

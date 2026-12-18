@@ -29,7 +29,7 @@ scripts/epic-run analyze study/pigun/runs/<id>     # summary.json + PNG plots
 
 Each run folder, `study/<name>/runs/<id>/`, holds:
 - the outputs (`sim.edm4hep.root` and `reco.edm4eic.root`) and one log per stage;
-- `config.json`, which records the image, detector config and version, seed and exact commands.
+- `config.json`, which records the image, detector config and version, seed and exact commands. Two runs with the same command and seed give identical output, apart from the event timestamp.
 
 ## Your own EICrecon plugin
 
@@ -85,7 +85,6 @@ When the plugin gets in your way, the agent may offer, at most once per session,
 - Only Linux with apptainer and cvmfs has been tested. On macOS (Docker), or without cvmfs, `doctor` reports the situation, but those paths are untested.
 - Full-detector simulation needs about 2.5 GB of memory. The first run after a reboot takes a few minutes longer while cvmfs fills its cache.
 - `analyze` gives a fixed short summary (median, a robust width `sigma_68`, and outlier counts) and overwrites its own `summary.json` and plots when re-run. For custom analysis, write a script and run it with `scripts/epic-run exec`.
-- The seed is recorded in `config.json`, but nobody has yet checked that two runs with the same seed produce identical output.
 - A plain `eic-shell` loses the epic detector libraries. This was verified on 26.12.0-stable, 26.09.0-stable and nightly, and tags from 26.06 have the same scripts. This plugin restores them; see [BUG.md](BUG.md).
 - Developer workflows: user EICrecon plugins, a local detector geometry and a local EICrecon work. A user plugin built against a local EICrecon is not supported; EDM4eic (data model) changes are by hand only ([guide](epic-software-guide.md) section 5c).
 - `simulate --generate` covers Pythia 8 NC DIS (LO, no QED radiation) at 5x41, 5x100, 10x100, 10x275 and 18x275 only. For other processes, use campaign files or generate HepMC3 yourself ([guide](epic-software-guide.md) section 4d).

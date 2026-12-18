@@ -3,7 +3,7 @@
 This guide explains what the ePIC software is made of, how the pieces work together, how to use them for a physics study, and how developers change them. It describes the container image `eic_xl:26.12.0-stable` as of December 2026.
 
 Each command is marked with how it was checked:
-- **[checked]**: run or found in that image on 2026-12-16/17.
+- **[checked]**: run or found in that image between 2026-12-16 and 2026-12-18.
 - **[docs]**: taken from the official tutorials or repository READMEs, but not yet run here.
 
 ---
@@ -46,7 +46,7 @@ Each command is marked with how it was checked:
 | Piece | Where | What it does |
 |---|---|---|
 | Generators | In the image: Pythia8, Sherpa, Herwig, eSTARlight, and others | Produce physics events as HepMC3 files |
-| afterburner (`abconv`) | In the image | Adds beam effects (crossing angle, divergence) to generator output. Campaign files already include them |
+| Beam effects | In the image: `runBeamShapeHepMC` (inside Pythia 8) and the afterburner `abconv` (any generator) | Add the crossing angle, divergence and vertex spread to generator output. Campaign files already include them |
 | Simulation campaigns | Rucio (`epic:/EVGEN/...`, `epic:/RECO/...`) | Centrally produced generator and reconstructed files, readable without a personal account |
 
 ### Reconstruction
@@ -75,7 +75,7 @@ ROOT, uproot, awkward, numpy, matplotlib and the XRootD bindings are all in the 
 ## 2. How the pieces fit together
 
 ```
- particle gun            or    generator (Pythia8, ...)  ->  afterburner (beam effects)
+ particle gun            or    generator (Pythia8, ...)  +  beam effects
        |                                   | HepMC3 file (campaign inputs come this way)
        +-----------------+-----------------+
                          v
@@ -192,7 +192,7 @@ The last command prints `root://` URLs. npsim and uproot read them directly and 
 
 ### 4d. Generating your own events **[checked]**
 
-Use campaign EVGEN files when one fits: they already include beam effects (`reference/production.md` lists what exists).
+Use campaign EVGEN files when one fits: they already include beam effects (`reference/production.md` lists what exists). The Pythia 8 DIS campaign file checked here got them inside Pythia: its √s varies from event to event, which the afterburner cannot do.
 
 **Pythia 8 NC DIS, with the plugin:** `epic-run simulate <study> --generate pythia8-dis --beams 10x100 [--q2-min 1] --events 10 --seed 42 --reconstruct`. It runs `runBeamShapeHepMC` (eicSimuBeamEffects, in the image): Pythia 8 with the crossing angle, crab kick, divergence, energy spread and vertex spread applied from the seed, so separate runs are independent. Beams 5x41, 5x100, 10x100, 10x275 and 18x275, `--beam-config hiDiv` (default) or `hiAcc`. The steering file is kept as `generator.cmnd` in the run folder.
 
@@ -238,7 +238,7 @@ The image is read-only and is never modified.
 **With the epic-helper plugin,** `epic-run dev get epic` clones epic at the image's version into `dev/epic`, `epic-run dev build epic` builds it, `dev overlaps --config <c>` and `dev display --config <c>` check it, and `simulate ... --dev epic` runs on it, refusing a geometry edited since its last build (see [usage.md](usage.md)). The rest of this section is how to do it by hand.
 
 ```bash
-git clone https://github.com/eic/epic && cd epic
+git clone --branch 26.12.0 https://github.com/eic/epic && cd epic             # the version in your image
 cmake -B build -S . -DCMAKE_INSTALL_PREFIX=install
 cmake --build build -j4
 cmake --install build
@@ -261,6 +261,8 @@ source install/bin/thisepic.sh epic_craterlake    # DETECTOR_PATH now points at 
 
 ### 5b. Reconstruction (EICrecon) [checked]
 
+#### Changing EICrecon itself
+
 **With the epic-helper plugin,** `epic-run dev get eicrecon` clones EICrecon at the image's version into `dev/EICrecon`, `epic-run dev build eicrecon` builds it, and `simulate ... --reconstruct --dev eicrecon` or `reconstruct <run> --dev eicrecon` runs it, refusing a build edited since it was made (see [usage.md](usage.md)). The rest of this section is how to do it by hand.
 
 ```bash
@@ -278,6 +280,8 @@ source install/bin/eicrecon-this.sh               # eicrecon now runs your build
 - **Factories** wrap the algorithms, read input collections and produce output collections.
 - **One plugin per detector** (`src/detectors/<DET>/`) registers its factories and their default parameters.
 - **Parameters** can be changed at run time with no rebuild. For example, `-PEEMC:EcalEndcapNIslandClusters:scaleFactor=0.97`; `eicrecon -c` lists them all.
+
+#### Your own plugin, without rebuilding EICrecon
 
 **With the epic-helper plugin,** `epic-run dev new-plugin <name> [--factory]` writes the two starters shown below, `epic-run dev build <name>` builds them, and `simulate --reconstruct --plugins <name>` runs them, refusing a plugin edited since its last build (see [usage.md](usage.md)). The rest of this section is how to do it by hand.
 
@@ -361,6 +365,7 @@ eicrecon -Pplugins=myPlugin -Phistsfile=hists.root -Ppodio:output_file=reco.edm4
 - **Output:** the log shows `Loading plugin 'myPlugin' from '.../EICrecon_MY/plugins/myPlugin.so'`. On 10 pi+ at 5 GeV, `hists.root` held `myPlugin_p` with 10 entries and a mean of 5.02 GeV.
 - **Load it by name:** `-Pplugins=myPlugin` is required. Plugins in `$EICrecon_MY` are listed, but they don't load automatically.
 - **Your histograms** go to the shared file named by `-Phistsfile` (the `RootFile_service`; default `eicrecon.root`), not into the podio output. Pass `-Phistsfile` only when a loaded plugin writes histograms: eicrecon stops on any parameter nothing uses.
+
 **A plugin that makes a new collection [checked]:** a *factory* computes a new collection that other code, or the output file, can use. This one keeps the charged particles above a momentum cut. The cut is a parameter, so you can change it at run time without rebuilding.
 
 `myFactoryPlugin/CMakeLists.txt`:
@@ -476,7 +481,7 @@ issue -> branch -> pull request (draft while unfinished)
 3. **Floating tags (`26.12-stable`) also load main geometry.** Use the full tag.
 4. **Many `[error]` lines from eicrecon can be normal.**
    - With gun events you get "No beam electrons/protons found", because there are no beam particles.
-   - With 10x100 DIS you get "No matrix found with matching beam momentum".
+   - With DIS at any proton energy except 130 GeV you get "No matrix found with matching beam momentum" (`docs/BUG.md` entry 7).
    - Check the exit code and the event count instead.
 5. **Runs leave `calibrations/`, `fieldmaps/` and `gdml/` folders in the working directory.** They are links made by the geometry loader and point into the container, so they look broken on the host. They are harmless.
 6. **Some collections can't be read field by field with uproot.**

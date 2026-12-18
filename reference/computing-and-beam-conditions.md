@@ -26,7 +26,7 @@
 
 - **The note:** "Accelerator and Beam Conditions Critical for Physics and Detector Simulations for the Electron-ion Collider", https://github.com/eic/documents/blob/master/reports/general/Note-Simulations-BeamEffects.pdf. A movie of the 18x275 GeV bunch crossing is in the same folder.
 - **Effects it covers:** the beam crossing angle, the crab rotation, the beam energy spread, the angular divergence and the vertex spread. The page says they can change both the physics reach and the detector design, so physics and detector simulations should include them.
-- **In practice:** the afterburner applies these effects to generator output, and campaign EVGEN files already include them (`_beamEffects_xAngle=-0.025_hiDiv_` in the file names). See `event-generators.md`.
+- **In practice:** campaign EVGEN files already include them (`_beamEffects_xAngle=-0.025_hiDiv_` in the file names). For your own events, `runBeamShapeHepMC` applies them inside Pythia 8, and the afterburner (`abconv`) to any generator's output, without the √s spread. See `event-generators.md` and `beam-effects.md`.
 - **Analysis consequence** (Indico tutorial, `analysis-practice.md`): reconstructed output is in the ePIC lab frame, with the electron beam along -z and the proton beam at a -25 mrad crossing angle. Any boost to another frame is the analyzer's job.
 
 ## Statement of software principles

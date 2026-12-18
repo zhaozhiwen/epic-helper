@@ -42,7 +42,7 @@ npsim --compactFile $DETECTOR_PATH/$DETECTOR_CONFIG.xml -G --gun.particle "pi+" 
   - There are beam-specific variants such as `epic_craterlake_18x275.xml`, `epic_craterlake_10x100.xml` and `epic_craterlake_5x41.xml`.
   - There are subsystem-only configs such as `epic_calorimeters.xml` and `epic_bhcal.xml`.
 - **verified (on disk):** `epic_craterlake.xml` is `epic.xml` plus two includes: `compact/hcal/barrel_flux_return.xml` and `compact/hcal/forward_endcap_flux.xml`. Campaigns use craterlake, so use it when comparing with campaign files.
-- **unverified:** whether a smaller subsystem config reduces the roughly 2.4 GB memory use and the start-up time enough for quick studies.
+- **verified (run, 2026-12-17):** a subsystem-only config is much cheaper: `epic_vertex_only` ran 10 pi+ in 5 s at 0.84 GB, against about 1 min and 2.4 GB for the full detector (`geometry-development.md`).
 
 ## Physics events (HepMC3 input)
 
@@ -65,6 +65,7 @@ npsim --compactFile $DETECTOR_PATH/$DETECTOR_CONFIG.xml -G --gun.particle "pi+" 
 - **Gun:** `--gun pi- --momentum 1:10 --eta=-1:1 --phi 0:90 --multiplicity 2` produced 2 generated pi- with p = 9.14 and 4.49 GeV, eta = -0.29 and -0.50, and phi = 75.7° and 29.5°, all inside the requested ranges.
 - **HepMC3:** `--skip 5 --events 1` gave the 6th event of the file (truth Q² = 1.04, identical to event 6 of an unskipped run).
 - **Bad config:** `--config nonexistent` is rejected before npsim starts, and the empty run folder is removed.
+- **Reproducible (2026-12-18):** two runs of `simulate seedchk --gun pi+ --momentum 5 --theta 80:100 --events 1 --seed 7 --reconstruct` gave identical `sim.edm4hep.root` (585 branches) and `reco.edm4eic.root` (7959 branches), apart from `EventHeader.timeStamp`. Generated events are reproducible from the seed too (`event-generators.md`).
 
 ## Output
 

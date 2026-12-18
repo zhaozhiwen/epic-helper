@@ -11,7 +11,7 @@
 #   (a subagent follows <dir>/agent-<tool>.md and writes logs/verdict-<tool>.md)
 #   tests/agent-test.sh verify <dir> <tool> [user|dev|geo]  # on-disk checks + verdict
 # Scenario user (default): a pi+ gun study. dev: the user asks for their own EICrecon
-# factory plugin (Phase 3a) and a run that uses it. geo: the user moves a vertex layer in
+# factory plugin and a run that uses it. geo: the user moves a vertex layer in
 # their own geometry (Phase 3b) and compares it with the default.
 #   tests/agent-test.sh cleanup <dir>       # stop sessions, remove the sandbox
 set -euo pipefail

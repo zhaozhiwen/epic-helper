@@ -35,4 +35,4 @@
 
 **Possible reuse (not adopted):**
 - `lambda-fit`'s acceptance checks are a good pattern for an `analyze` recipe.
-- The `pr-review` and `geometry-validation` procedures could inform Phase 3 developer workflows.
+- The `pr-review` and `geometry-validation` procedures could inform the plugin's developer workflows.

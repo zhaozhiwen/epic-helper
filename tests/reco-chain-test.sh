@@ -4,7 +4,7 @@
 # simulate --reconstruct --dev eicrecon, then adds a marker line to eicrecon's main() and
 # checks that stale builds are refused, that the rebuilt eicrecon prints the marker, and
 # that a run without --dev still uses the image's EICrecon.
-# Needs cvmfs + apptainer + network, ~3 GB free memory; takes ~17 minutes. Run on request.
+# Needs cvmfs + apptainer + network, ~3 GB free memory; takes ~16 minutes. Run on request.
 # Wrapped in a systemd MemoryMax scope when available (EPIC_TEST_MEM, default 3G).
 set -uo pipefail
 

@@ -1,6 +1,6 @@
 # Developer requests: EICrecon plugins, local geometry, local EICrecon
 
-Read this when the user wants their own EICrecon code ("add a collection of tracks above 2 GeV", "histogram something during reconstruction", "write an EICrecon plugin") or a changed detector geometry ("move a layer", "check my geometry for overlaps"). The flow of `SKILL.md` still applies (Step 0 workspace check, plan, approval gate, report); this file adds the developer steps. Plugins are below; geometry is in "Local geometry"; changes to EICrecon itself are in "Local EICrecon". Prefer a plugin when the request only adds something (a collection, a histogram): it builds in 15 s instead of 11 min.
+Read this when the user wants their own EICrecon code ("add a collection of tracks above 2 GeV", "histogram something during reconstruction", "write an EICrecon plugin") a changed detector geometry ("move a layer", "check my geometry for overlaps"), or a change to EICrecon's own code ("change this algorithm", "use a different default in this factory"). The flow of `SKILL.md` still applies (Step 0 workspace check, plan, approval gate, report); this file adds the developer steps. Plugins are below; geometry is in "Local geometry"; changes to EICrecon itself are in "Local EICrecon". Prefer a plugin when the request only adds something (a collection, a histogram): it builds in 15 s instead of 11 min.
 
 ## Pick the starter
 
@@ -53,7 +53,7 @@ For changes to EICrecon's own code: an algorithm, a factory's default, a detecto
 
 1. `"$EPIC_RUN" dev get eicrecon` clones EICrecon at the image's version (`v<eicrecon --version>`) into `dev/EICrecon`.
 2. Edit under `dev/EICrecon/src/`.
-3. `"$EPIC_RUN" dev build eicrecon` (about 11 min with `-j 2`, 1.2 GB per compiler; a rebuild after a one-file edit took 9 s). Say the time in the plan.
+3. `"$EPIC_RUN" dev build eicrecon` (about 11 min with `-j 2`, 1.2 GB per compiler). A rebuild recompiles only what the edit touches: 9 s after a one-line change in `eicrecon.cc`, but an edit to a widely included header can take most of the full build. Say the time in the plan.
 4. Run: `"$EPIC_RUN" simulate <study> ... --reconstruct --dev eicrecon` (or `--dev epic,eicrecon` with a local geometry), or `"$EPIC_RUN" reconstruct <run dir> --dev eicrecon` for a run simulated without reconstruction.
 
 - **Not with `--plugins`:** plugins in `dev/plugins` are built against the image's EICrecon, so epic-run refuses them with `--dev eicrecon`. Put that code into `dev/EICrecon` instead.

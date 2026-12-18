@@ -67,7 +67,7 @@ If doctor lists a `user eic-shell` running nightly, tell the user that results f
 
 ## Gates: explicit approval before anything is created or run
 
-No file is created and no container command runs until the user picks **Approve and run** at the Step 2 gate, in this turn. The only earlier steps allowed are Step 0's init (behind its own gate, or a setup-only request), `smoke`, and host reads (`info`, `paths`, `doctor`).
+No file is created and nothing is simulated, reconstructed or built until the user picks **Approve and run** at the Step 2 gate, in this turn. Allowed before that: Step 0's init (behind its own gate, or a setup-only request) and `smoke`; host reads (`info`, `paths`, `doctor`, `dev status`); dry runs (`EPIC_RUN_DRYRUN=1`); and read-only `"$EPIC_RUN" exec` commands that look things up in the image (`ls`, `grep`, `cat`, `eicrecon --version`), which write nothing.
 
 Phrases like "go", "yes", "just run it" or "skip the approval" in the first message do not count as approval: show the plan first.
 
@@ -108,8 +108,8 @@ Then ask "Approve this plan?" (don't quote this skill's rules to the user) with 
 Run from the workspace root. Each command prints its stage status. `simulate` also creates `study/<name>/` from the template if needed (it never overwrites a study) and prints `run dir: <path>`. Use that path in the later commands.
 
 ```bash
-"$EPIC_RUN" simulate <name> --gun <particle> --momentum <min>[:<max>] --theta <min>:<max> \
-    [--eta=<min>:<max>] [--phi <min>:<max>] [--multiplicity <m>] \
+"$EPIC_RUN" simulate <name> --gun <particle> --momentum <min>[:<max>] (--theta <min>:<max> | --eta=<min>:<max>) \
+    [--phi <min>:<max>] [--multiplicity <m>] \
     --events <n> [--config <cfg>] [--seed <s>] --reconstruct
 "$EPIC_RUN" simulate <name> --input '<hepmc3 file or root:// URL>' [--skip <k>] \
     --config epic_craterlake_<e>x<p> --events <n> --reconstruct
@@ -119,7 +119,7 @@ Run from the workspace root. Each command prints its stage status. `simulate` al
 "$EPIC_RUN" analyze <run dir>
 ```
 
-- **Units:** momentum is in GeV and angles in degrees. Write a negative eta range as `--eta=-1:1`.
+- **Units:** momentum is in GeV and angles in degrees. Give `--theta` or `--eta`; write a negative eta range as `--eta=-1:1`.
 - **Seed:** always pass `--seed`. Use the user's seed, or pick a random integer from 1 to 900000000 (Pythia's limit) and show it in the plan. The dry run and the real run then use the same command, and the plan reproduces the run.
 - **Before you ask for approval,** confirm the argv by prefixing the command with `EPIC_RUN_DRYRUN=1`. A dry run creates nothing and runs nothing.
 - **Success:** each stage writes its own log (`simulate.log`, `reconstruct.log`). It succeeds only with exit code 0, an output file, and the requested number of events.

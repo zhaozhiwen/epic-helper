@@ -8,5 +8,6 @@ __pycache__/
 dev/**/build/
 dev/EICrecon_MY/
 dev/epic/install/
+dev/EICrecon/install/
 dev/checks/
 feedback/

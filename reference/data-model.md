@@ -77,7 +77,7 @@ The EDM4eic headers are under `/opt/local/include/edm4eic` (tutorial). The doxyg
 - **Source:** EDM4eic v8.11.0, commit 2ae1454 (2026-11-04), the version in the image.
 - **Build:** configure took 9 s, and the build 3 min 39 s with `-j2`, peaking at 0.8 GB. The install tree is 19 MB, with `libedm4eic.so`, `libedm4eicDict.so`, `libedm4eicPodioArrow.so` and the CMake config.
 - **EICrecon against it:** EICrecon v1.44.0, configured with `-DCMAKE_PREFIX_PATH=<edm4eic>/install`, picked up the local EDM4eic (`EDM4EIC_DIR` in `CMakeCache.txt`). The rebuild took 10 min 13 s with `-j2`, peaking at 1.2 GB.
-- **At run time:** with `LD_LIBRARY_PATH` prepended by `<edm4eic>/install/lib` and `eicrecon-this.sh` sourced, `ldd reco.so` resolves `libedm4eic.so` to the local install. 10 events took 28 s at 2.6 GB, and the output had 10 entries and 7961 branches.
+- **At run time:** with `LD_LIBRARY_PATH` prepended by `<edm4eic>/install/lib` and `eicrecon-this.sh` sourced, `ldd reco.so` resolves `libedm4eic.so` to the local install. 10 events took 28 s at 2.6 GB, and the output had 10 entries and 7961 branches (every field counted), as with the image's eicrecon.
 - **Not tested:** whether the local library also loads without the `LD_LIBRARY_PATH` line.
 
 ## Python packages in the image

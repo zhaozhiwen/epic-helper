@@ -11,7 +11,7 @@ Maintainer rules for this repository. Edit `AGENTS.md`, which Codex reads. `CLAU
 2. This file.
 3. `PLAN.md`: phases and scope.
 
-Open issues that no test catches yet go in `BACKLOG.md`; remove an item once it is fixed. These three files are gitignored. `README.md` is the short entry for users; `docs/usage.md` is the plugin manual and holds the full list of known limitations.
+Open issues that no test catches yet go in `BACKLOG.md`; remove an item once it is fixed. These three files are the maintainer's local notes: they are gitignored, so a fresh clone does not have them. `README.md` is the short entry for users; `docs/usage.md` is the plugin manual and holds the full list of known limitations.
 
 ## Non-negotiables
 
@@ -26,7 +26,7 @@ Open issues that no test catches yet go in `BACKLOG.md`; remove an item once it 
 6. **Fresh-clone reproducibility.** Every command works after `git clone` on a host with apptainer (or Docker) and bash. Nothing relies on the maintainer's `$HOME` or on absolute paths.
 7. **No leakage.** Committed files contain no lab-internal hostnames, home paths, tokens or personal email. Public ePIC URLs are fine: eic.github.io, get.epic-eic.org, github.com/eic, and the public xrootd and cvmfs paths.
 8. **Idempotent operations.** Running anything twice must not corrupt state. `init` skips files that already exist unless given `--force`, and `install` skips a prefix that already has `eic-shell`.
-9. **Verify against the live image.** A command copied from a tutorial goes into a skill or a reference digest only after it has been run, or found on disk, in the pinned image. Every reference digest records its source date, the date we read it, and which items are verified and which are stale.
+9. **Verify against the live image.** A command copied from a tutorial goes into the skill only after it has been run, or found on disk, in the pinned image. A reference digest may also hold commands not yet checked, but each item carries its status (verified, on disk, unverified, stale), and every digest records its source date and the date we read it.
 
 ## Naming
 
@@ -62,7 +62,7 @@ Open issues that no test catches yet go in `BACKLOG.md`; remove an item once it 
   - Run it after changes to `scripts/epic_stage.py` or the stage front end.
 - **Dev chain test** (`tests/dev-chain-test.sh`): real user plugins (processor and factory) built with `dev build` and run through `simulate --reconstruct --plugins`. About 2 minutes, 3 GB. Run it after changes to `dev`, the plugin options, or `templates/dev/`.
 - **Geo chain test** (`tests/geo-chain-test.sh`): a real `dev get epic` and `dev build epic`, overlaps, `simulate --dev epic --reconstruct`, and a geometry edit whose effect on the hits is checked. About 6 minutes, 3 GB, network. Run it after changes to the `dev/epic` code, the local prelude, or `--dev`.
-- **Reco chain test** (`tests/reco-chain-test.sh`): a real `dev get eicrecon` and `dev build eicrecon`, `simulate --reconstruct --dev eicrecon`, and a marker added to eicrecon's `main()` that must show up after a rebuild. About 17 minutes (an 11-min build), 3 GB, network. Run it on request, or after changes to the `dev/EICrecon` code or its prelude.
+- **Reco chain test** (`tests/reco-chain-test.sh`): a real `dev get eicrecon` and `dev build eicrecon`, `simulate --reconstruct --dev eicrecon`, and a marker added to eicrecon's `main()` that must show up after a rebuild. About 16 minutes (an 11-min build), 3 GB, network. Run it on request, or after changes to the `dev/EICrecon` code or its prelude.
 - **Install test** (`tests/install-test.sh`): the real `claude plugin` and `codex plugin` install of the working tree, in a sandbox with a fake HOME, then the installed plugin is driven without a model.
   - It needs cvmfs and network access, and takes about 2 minutes.
   - Run it after changes to manifests, the launcher, `init`, or file layout.

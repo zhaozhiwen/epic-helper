@@ -42,7 +42,7 @@ source install/bin/thisepic.sh epic_craterlake
 - **verified (run):** npsim with the local `epic_vertex_only.xml` ran 10 pi+ in 5.1 s at 0.84 GB peak, with `VertexBarrelHits` in the output. A single-subsystem config is far cheaper than the full detector (about 1 min and 2.4 GB).
 - **verified (run, 2026-12-17):** the full chain on a local `epic_craterlake` build. After `. install/bin/thisepic.sh epic_craterlake`, `DETECTOR_PATH` points to `install/share/epic` and the local `lib/` is on `LD_LIBRARY_PATH`. npsim (2 pi+, 62 s, 2.4 GB) and then eicrecon in the same environment (28 s, 2.6 GB) both exit 0. eicrecon's log shows `loading geometry file: '<epic-src>/install/share/epic/epic_craterlake.xml'`, so reconstruction follows `DETECTOR_PATH` with no extra option.
 - Edit the files in `compact/` and rebuild. Edits made directly in `install/share/epic` work without recompiling, but the next build overwrites them (ep. 3).
-- **Expected cost:** the pilot tutorial quotes "15+ minutes" for epic or EICrecon on a Silicon Mac. epic measured 2 minutes here (above); EICrecon is not measured yet.
+- **Expected cost:** the pilot tutorial quotes "15+ minutes" for epic or EICrecon on a Silicon Mac. epic measured 2 minutes here (above), and EICrecon about 11 minutes (`reconstruction-eicrecon.md`).
 
 ## Viewing and checking
 

@@ -40,7 +40,7 @@ q2_true = ak.firsts(a["InclusiveKinematicsTruthBare.Q2"])   # one entry per even
 - **verified (run), outliers:** in 10 DIS events, one had electron-method Q² = 0.09 against a truth of 1.86, probably because the wrong electron was picked. With samples this small, quote the median and an outlier count rather than mean and std; `epic-run analyze` does this. Without that event, the median relative bias is +0.6% and the std 4%.
 - **verified (run):** the truth collection is `InclusiveKinematicsTruthBare`. `InclusiveKinematicsTruth_objIdx` is an index branch, not data.
 
-## Collections in EICrecon 26.12.0 output (verified, 449 branches)
+## Collections in the 26.12.0 image's EICrecon (1.44.0) output (verified: 449 collections in a gun file, 441 in a DIS file)
 
 - **verified (run), trap:** some collections are podio subset collections, stored only as `<name>_objIdx`. Examples are `InclusiveKinematicsTruth`, `ScatteredElectronsEMinusPz`, `ScatteredElectronsTruth` and `CentralTrackerMeasurements`. uproot can't read their fields directly. Use the podio reader, or the full collections (`InclusiveKinematicsTruthBare`, `ReconstructedParticles`). See `data-model.md`.
 

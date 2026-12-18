@@ -31,7 +31,7 @@ On Codex, allow it to ask before running commands outside its sandbox ([details]
 
 ## Use it: ask in plain language
 
-Start the agent in an empty folder and ask. It shows a plan and waits for your approval before anything runs.
+Start the agent in an empty folder and ask. Setup runs when you ask for it; for anything else, the agent shows a plan and waits for your approval before it simulates, reconstructs or builds anything.
 
 | You ask | It does |
 |---|---|
@@ -52,7 +52,7 @@ Every run lands in `study/<name>/runs/<id>/`, with a `config.json` that records 
 | **[docs/epic-software-guide.md](docs/epic-software-guide.md)** | **Start here.** The ePIC software for users and developers: the pieces, versions, running a study, changing geometry, reconstruction or the data model. |
 | [docs/usage.md](docs/usage.md) | The plugin manual: `epic-run` commands, run folders, developer workflows by hand, feedback, all known limitations. |
 | [docs/BUG.md](docs/BUG.md) | Upstream bugs found in the ePIC software and docs, with workarounds. |
-| [reference/](reference/README.md) | Digests of the official ePIC tutorials and docs, each linking its source, with the date it was read and every command marked as verified in the image or stale. The agent reads these; they are also a quick, checked summary for you. |
+| [reference/](reference/README.md) | Digests of the official ePIC tutorials and docs, each linking its source and the date it was read, with every item marked as verified in the image, unverified or stale. The agent reads these; they are also a quick, checked summary for you. |
 | [docs/DESIGN.md](docs/DESIGN.md) | Why the plugin is built this way. |
 | [AGENTS.md](AGENTS.md), [tests/README.md](tests/README.md) | For contributors: rules and test tiers. |
 

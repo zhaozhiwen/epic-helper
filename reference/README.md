@@ -5,6 +5,7 @@ These are dated digests of ePIC documentation. Each file records its source URL,
 - **on disk**: the file or tool exists in the image, but the command has not been run yet.
 - **unverified**: copied from a tutorial and not yet checked.
 - **stale**: contradicted by the current image.
+- **outdated**, **broken** or **careful**: flagged by the source itself, wrong in the source (also in [BUG.md](../docs/BUG.md)), or a trap worth a warning.
 
 When you need one fact, search the file for the term and read only that section.
 
@@ -30,11 +31,13 @@ When you need one fact, search the file for the term and read only that section.
 - [analysis-practice.md](analysis-practice.md): the March 2025 Indico tutorial on doing a full physics analysis: the outline, the lab frame and the 25 mrad crossing angle, far-forward acceptances, acceptance and efficiency corrections.
 - [computing-and-beam-conditions.md](computing-and-beam-conditions.md): BNL and JLab computing resources and accounts, the beam-effects note, and the statement of software principles.
 
-The first five files were read and checked on 2026-12-16, the next ones on 2026-12-17, and [beam-effects.md](beam-effects.md) and [production.md](production.md) on 2026-12-18, against `eic_xl:26.12.0-stable`. Source dates are given in each file.
+The first five files were read and checked on 2026-12-16, the next ones on 2026-12-17, and [production.md](production.md) on 2026-12-18 (several files gained 2026-12-18 checks, each dated in place), against `eic_xl:26.12.0-stable`. Source dates are given in each file.
 
 Upstream bugs found while checking these sources are recorded in [BUG.md](../docs/BUG.md).
 
-## Still to digest
+## Coverage
+
+Nothing is waiting to be digested. What was checked, skimmed or left out:
 
 - **All developer steps have now been run once by hand** (2026-12-17): the epic build and eicrecon on a local `epic_craterlake` build, the EICrecon build, user processor and factory plugins, and EDM4eic from source. See [geometry-development.md](geometry-development.md), [reconstruction-eicrecon.md](reconstruction-eicrecon.md) and [data-model.md](data-model.md).
 - **Skimmed only:** the scavenger hunt (https://eic.github.io/scavenger-hunt) is a puzzle exercise.

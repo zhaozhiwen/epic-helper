@@ -900,9 +900,13 @@ Container:
 Workflow (run folders under study/<name>/runs/<id>/, recorded in config.json):
   simulate <study> [--config C] [--events N] [--seed S] [--reconstruct]
            (--gun P --momentum MIN[:MAX] (--theta MIN:MAX | --eta=MIN:MAX) [--phi MIN:MAX]
-            [--multiplicity M] | --input FILE_OR_ROOT_URL [--skip K])
-                            npsim (C defaults to epic_craterlake; GeV, deg); more
-                            than 1000 events needs --large
+            [--multiplicity M] | --input FILE_OR_ROOT_URL [--skip K]
+            | --generate pythia8-dis --beams ExP [--beam-config hiDiv|hiAcc]
+              [--q2-min Q2] [--q2-max Q2])
+                            npsim (GeV, deg). C defaults to epic_craterlake, or to
+                            epic_craterlake_<ExP> with --generate (Pythia 8 NC DIS
+                            with beam effects; ExP is 5x41, 5x100, 10x100, 10x275 or
+                            18x275). More than 1000 events needs --large
   reconstruct <run-dir>     eicrecon on the run's sim output, same detector config
   analyze <run-dir>         summary.json + PNG plots (gun dp/p, Q2 vs truth)
   reconstruct and simulate --reconstruct also take:
