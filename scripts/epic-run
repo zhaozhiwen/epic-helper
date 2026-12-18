@@ -1,0 +1,957 @@
+#!/usr/bin/env bash
+# epic-run — the only bridge between epic-helper and the ePIC software container.
+# Every container command goes through the official eic-shell launcher as
+# `eic-shell -- <cmd>`. The default image tag is pinned here and nowhere else.
+set -euo pipefail
+# Keep -e inside $(...): init reads install's output through one, and without this a
+# failed mkdir or download inside install was ignored and the next step ran anyway.
+shopt -s inherit_errexit 2>/dev/null || true
+
+# --- pinned runtime (single source of truth) ---------------------------------
+EIC_ORG="eicweb"
+EIC_CONTAINER="eic_xl"
+EIC_TAG="26.12.0-stable"
+FEEDBACK_REPO="zhaozhiwen/epic-helper"
+INSTALLER_URL="https://get.epic-eic.org"
+CVMFS_IMAGES="/cvmfs/singularity.opensciencegrid.org/${EIC_ORG}"
+
+PLUGIN_ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+PLUGIN_DATA_NAME="epic-helper-epic-helper"
+WORKSPACE_MARKER=".epic-workspace"
+TAG_RE='^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+
+log() { printf '[epic-run] %s\n' "$*" >&2; }
+die() { printf '[epic-run] error: %s\n' "$*" >&2; exit 1; }
+
+# --- plugin data dir ---------------------------------------------------------
+# eic-shell installs live in the running agent tool's per-plugin data dir,
+# <tool-home>/plugins/data/<plugin>-<marketplace>/eic-shell/<tag>/, shared by all
+# workspaces and kept across plugin updates. The tool is detected from the env
+# its shell injects (CLAUDECODE; CODEX_THREAD_ID/CODEX_CI). A plain terminal or
+# a nested session never installs; it may only use an install already there.
+DATA_DIR=""
+AGENT_TOOL=""
+CAN_INSTALL=0
+DATA_ERROR=""
+
+tool_data_dir() {
+  case "$1" in
+    claude) echo "${CLAUDE_CONFIG_DIR:-${HOME}/.claude}/plugins/data/${PLUGIN_DATA_NAME}" ;;
+    codex)  echo "${CODEX_HOME:-${HOME}/.codex}/plugins/data/${PLUGIN_DATA_NAME}" ;;
+  esac
+}
+
+prefix_for_tag() { echo "${DATA_DIR}/eic-shell/$1"; }
+
+try_resolve_data_dir() {
+  local tag="$1" claude=0 codex=0 t
+  [[ -n "${CLAUDECODE:-}" ]] && claude=1
+  [[ -n "${CODEX_THREAD_ID:-}" || -n "${CODEX_CI:-}" ]] && codex=1
+  if (( claude != codex )); then
+    AGENT_TOOL="$( (( claude )) && echo claude || echo codex )"; CAN_INSTALL=1
+    DATA_DIR="$(tool_data_dir "${AGENT_TOOL}")"
+    return 0
+  fi
+  for t in claude codex; do
+    if [[ -x "$(tool_data_dir "${t}")/eic-shell/${tag}/eic-shell" ]]; then
+      AGENT_TOOL="${t}"; DATA_DIR="$(tool_data_dir "${t}")"; return 0
+    fi
+  done
+  if (( claude )); then
+    DATA_ERROR="both Claude Code and Codex detected (nested session?) and no eic-shell for ${tag} in either plugin data dir"
+  else
+    DATA_ERROR="no agent tool detected and no eic-shell for ${tag} in either plugin data dir; install once from Claude Code or Codex"
+  fi
+  return 1
+}
+
+# --- workspace ---------------------------------------------------------------
+find_workspace_root() {
+  local d; d="$(pwd -P)"
+  while [[ "${d}" != "/" ]]; do
+    [[ -f "${d}/${WORKSPACE_MARKER}" ]] && { printf '%s' "${d}"; return 0; }
+    d="$(dirname "${d}")"
+  done
+  return 1
+}
+
+marker_get() {
+  local root="$1" key="$2"
+  sed -n "s/^${key}=//p" "${root}/${WORKSPACE_MARKER}" | tail -1
+}
+
+# Echo the eic-shell launcher this invocation uses: the workspace's recorded one,
+# else the plugin's own install of the default tag.
+resolve_eic_shell() {
+  local root sh
+  if root="$(find_workspace_root)"; then
+    sh="$(marker_get "${root}" eic_shell)"
+    [[ -n "${sh}" ]] || die "${root}/${WORKSPACE_MARKER} has no eic_shell= line; re-run 'epic-run init'"
+    [[ -x "${sh}" ]] || die "eic-shell recorded for this workspace is missing: ${sh} (re-run 'epic-run init')"
+    printf '%s' "${sh}"; return 0
+  fi
+  try_resolve_data_dir "${EIC_TAG}" || die "${DATA_ERROR}"
+  sh="$(prefix_for_tag "${EIC_TAG}")/eic-shell"
+  [[ -x "${sh}" ]] || die "no eic-shell installed for ${EIC_TAG}; run 'epic-run install' (or 'epic-run init' in a workspace)"
+  printf '%s' "${sh}"
+}
+
+# The tag an eic-shell launcher was installed with (its VERSION= line).
+eic_shell_tag() { sed -n 's/^VERSION=//p' "$1" | head -1; }
+
+container_runtime() {
+  local r
+  for r in apptainer singularity docker; do
+    command -v "${r}" >/dev/null 2>&1 && { echo "${r}"; return 0; }
+  done
+  return 1
+}
+
+# --- subcommands -------------------------------------------------------------
+cmd_info() {
+  local root sh
+  echo "default tag:    ${EIC_CONTAINER}:${EIC_TAG}"
+  echo "cvmfs image:    ${CVMFS_IMAGES}/${EIC_CONTAINER}:${EIC_TAG} $([[ -d ${CVMFS_IMAGES}/${EIC_CONTAINER}:${EIC_TAG} ]] && echo '[present]' || echo '[absent]')"
+  if root="$(find_workspace_root)"; then
+    echo "workspace:      ${root}"
+    echo "workspace tag:  $(marker_get "${root}" tag)"
+    sh="$(marker_get "${root}" eic_shell)"
+    echo "eic-shell:      ${sh} $([[ -x ${sh} ]] && echo '[present]' || echo '[missing]')"
+    [[ -d "${root}/dev/epic" ]] && echo "dev/epic:       $(w="$(comp_problem epic "${root}")"; echo "${w:-ready}")"
+    [[ -d "${root}/dev/EICrecon" ]] && echo "dev/EICrecon:   $(w="$(comp_problem eicrecon "${root}")"; echo "${w:-ready}")"
+  else
+    echo "workspace:      (none; run 'epic-run init' in a folder to make one)"
+    if try_resolve_data_dir "${EIC_TAG}"; then
+      sh="$(prefix_for_tag "${EIC_TAG}")/eic-shell"
+      echo "eic-shell:      ${sh} $([[ -x ${sh} ]] && echo '[present]' || echo '[not installed]')"
+    else
+      echo "eic-shell:      (unresolved: ${DATA_ERROR})"
+    fi
+  fi
+  echo "plugin:         ${PLUGIN_ROOT}"
+  echo "version:        $(plugin_version)"
+  echo "runtime:        $(container_runtime || echo 'NOT FOUND')"
+}
+
+cmd_paths() {
+  local root
+  echo "root:       ${PLUGIN_ROOT}"
+  echo "reference:  ${PLUGIN_ROOT}/reference"
+  echo "templates:  ${PLUGIN_ROOT}/templates"
+  root="$(find_workspace_root)" && echo "workspace:  ${root}" || echo "workspace:  (none)"
+}
+
+# Host-only environment check. Prints one line per check and a fix for each gap.
+cmd_doctor() {
+  local tag="${EIC_TAG}" problems=0 rt avail_kb mem_gb sh v d
+  [[ "${1:-}" == "--tag" ]] && tag="${2:?usage: epic-run doctor [--tag <tag>]}"
+  echo "os:            $(uname -s) $(uname -m)"
+  if rt="$(container_runtime)"; then
+    echo "runtime:       ${rt} ($("${rt}" --version 2>/dev/null | head -1))"
+  else
+    echo "runtime:       NOT FOUND"
+    echo "  fix: install apptainer (Linux) or Docker (macOS); on many lab hosts 'module load singularity'"
+    problems=$((problems + 1))
+  fi
+  if [[ -d "${CVMFS_IMAGES}/${EIC_CONTAINER}:${tag}" ]]; then
+    echo "cvmfs image:   ${EIC_CONTAINER}:${tag} [present] (no image download needed)"
+  elif [[ -d "${CVMFS_IMAGES}" ]]; then
+    echo "cvmfs image:   ${EIC_CONTAINER}:${tag} [absent on cvmfs]"
+    echo "  fix: pick a tag listed by: ls ${CVMFS_IMAGES} | grep ${EIC_CONTAINER}"
+    problems=$((problems + 1))
+  else
+    echo "cvmfs:         not mounted -> install downloads the full image (up to ~13 GB)"
+  fi
+  if try_resolve_data_dir "${tag}"; then
+    sh="$(prefix_for_tag "${tag}")/eic-shell"
+    echo "plugin shell:  ${sh} $([[ -x ${sh} ]] && echo '[present]' || echo '[not installed]')"
+    d="${DATA_DIR}"; while [[ ! -d "${d}" ]]; do d="$(dirname "${d}")"; done
+    avail_kb="$(df -Pk "${d}" 2>/dev/null | awk 'NR==2{print $4}')"
+    [[ -n "${avail_kb}" ]] && echo "free disk:     $((avail_kb / 1024 / 1024)) GB at ${d}"
+  else
+    echo "plugin shell:  (unresolved: ${DATA_ERROR})"
+  fi
+  for sh in "$(command -v eic-shell 2>/dev/null || true)" "${HOME}/eic/eic-shell"; do
+    [[ -n "${sh}" && -x "${sh}" ]] || continue
+    v="$(eic_shell_tag "${sh}")"
+    echo "user eic-shell: ${sh} (tag ${v:-unknown})$([[ ${v} == nightly ]] && echo ' — nightly changes daily; results are not reproducible')"
+  done
+  mem_gb="$(free -g 2>/dev/null | awk '/^Mem:/{print $7}')"
+  [[ -n "${mem_gb}" ]] && echo "memory:        ${mem_gb} GB available"
+  echo "doctor:        ${problems} problem(s)"
+  (( problems == 0 ))
+}
+
+cmd_install() {
+  local tag="${EIC_TAG}" allow_download=0 prefix installer
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --tag) tag="${2:?--tag needs a value}"; shift 2 ;;
+      --allow-download) allow_download=1; shift ;;
+      *) die "unknown install option: $1" ;;
+    esac
+  done
+  [[ "${tag}" =~ ${TAG_RE} ]] || die "invalid tag: ${tag}"
+  # A floating tag (YY.MM-stable) writes no patch number into /etc/jug_info, so
+  # the image's profile script falls back to epic-main geometry.
+  [[ "${tag}" =~ ^[0-9]{2}\.[0-9]{2}-stable$ ]] \
+    && die "floating tag ${tag} loads epic-main geometry, not the release; use a full tag such as ${tag%-stable}.0-stable"
+  try_resolve_data_dir "${tag}" || die "${DATA_ERROR}"
+  prefix="$(prefix_for_tag "${tag}")"
+  if [[ -x "${prefix}/eic-shell" ]]; then
+    log "eic-shell for ${tag} already installed: ${prefix}/eic-shell"
+    printf 'eic-shell: %s\n' "${prefix}/eic-shell"; return 0
+  fi
+  (( CAN_INSTALL )) || die "no single agent tool detected, so no install; run it from Claude Code or Codex"
+  container_runtime >/dev/null || die "no apptainer, singularity or docker on PATH (see 'epic-run doctor')"
+  if [[ ! -d "${CVMFS_IMAGES}/${EIC_CONTAINER}:${tag}" ]] && (( ! allow_download )); then
+    die "${EIC_CONTAINER}:${tag} is not on cvmfs here, so the installer would download the full image (up to ~13 GB). Re-run with --allow-download once the user approves."
+  fi
+  command -v curl >/dev/null 2>&1 || die "curl not found on PATH"
+  mkdir -p "${prefix}" 2>/dev/null \
+    || die "cannot create ${prefix} (read-only? On Codex, allow this command to run outside the sandbox)"
+  installer="${DATA_DIR}/eic-shell/install-$(date -u +%Y%m%d).sh"
+  log "downloading installer ${INSTALLER_URL} -> ${installer}"
+  curl -fsSL -o "${installer}" "${INSTALLER_URL}" \
+    || die "cannot download ${INSTALLER_URL} (no network? On Codex, allow network access for this command)"
+  log "installing ${EIC_CONTAINER}:${tag} into ${prefix}"
+  (cd "${prefix}" && bash "${installer}" -p "${prefix}" -c "${EIC_CONTAINER}" -v "${tag}") >&2 \
+    || die "the official installer failed (output above)"
+  [[ -x "${prefix}/eic-shell" ]] || die "installer finished but ${prefix}/eic-shell is missing"
+  printf 'eic-shell: %s\n' "${prefix}/eic-shell"
+}
+
+cmd_init() {
+  local force=0 tag="" user_sh="" sh="" allow_download=0 root f src
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --force) force=1; shift ;;
+      --tag) tag="${2:?--tag needs a value}"; shift 2 ;;
+      --eic-shell) user_sh="${2:?--eic-shell needs a path}"; shift 2 ;;
+      --allow-download) allow_download=1; shift ;;
+      *) die "unknown init option: $1" ;;
+    esac
+  done
+  root="$(pwd -P)"
+  # An existing workspace keeps its tag and eic-shell unless --tag or
+  # --eic-shell asks to change them.
+  if [[ -z "${tag}" && -z "${user_sh}" && -f "${root}/${WORKSPACE_MARKER}" ]]; then
+    tag="$(marker_get "${root}" tag)"
+    sh="$(marker_get "${root}" eic_shell)"
+    [[ -x "${sh}" ]] || sh=""
+  fi
+  if [[ -n "${sh}" ]]; then
+    log "keeping this workspace's eic-shell: ${sh} (tag ${tag})"
+  elif [[ -n "${user_sh}" ]]; then
+    [[ -x "${user_sh}" ]] || die "not an executable eic-shell: ${user_sh}"
+    sh="$(readlink -f "${user_sh}")"
+    tag="$(eic_shell_tag "${sh}")"
+    [[ -n "${tag}" ]] || die "cannot read VERSION= from ${sh}; is it an eic-shell launcher?"
+    [[ "${tag}" == nightly ]] && log "warning: ${sh} runs nightly, which changes daily; results will not be reproducible"
+    log "reusing your eic-shell read-only: ${sh} (tag ${tag})"
+  else
+    tag="${tag:-${EIC_TAG}}"
+    local -a iargs=(--tag "${tag}")
+    (( allow_download )) && iargs+=(--allow-download)
+    sh="$(cmd_install "${iargs[@]}" | sed -n 's/^eic-shell: //p')"
+    [[ -n "${sh}" ]] || die "install did not report an eic-shell path"
+  fi
+  printf 'tag=%s\neic_shell=%s\n' "${tag}" "${sh}" > "${root}/${WORKSPACE_MARKER}"
+  log "workspace ${root} pinned to ${EIC_CONTAINER}:${tag}"
+  for f in AGENTS.md CLAUDE.md README.md .gitignore log.md result.md; do
+    src="${PLUGIN_ROOT}/templates/${f}"; [[ -e "${src}" ]] || continue
+    if [[ -e "${root}/${f}" && ${force} -eq 0 ]]; then
+      log "exists, skipping (use --force to overwrite): ${f}"; continue
+    fi
+    cp "${src}" "${root}/${f}"; log "wrote ${f}"
+  done
+  mkdir -p "${root}/scripts" "${root}/study"
+  cp "${PLUGIN_ROOT}/templates/workspace-launcher.sh" "${root}/scripts/epic-run"
+  chmod +x "${root}/scripts/epic-run"
+  log "wrote scripts/epic-run (launcher for the newest installed plugin)"
+  log "next: epic-run smoke"
+}
+
+# eic-shell's `-- <cmd>` path sources /etc/eic-env.sh a second time (apptainer's
+# 99-zz_jug_env.sh already did): a00_cleanup.sh resets LD_LIBRARY_PATH, and
+# z21_epic_main.sh then skips thisepic.sh because DETECTOR_PATH is already set.
+# The epic plugin libraries drop off LD_LIBRARY_PATH and npsim/eicrecon fail
+# with "Failed to locate plugin epic_FileLoader". Re-source the geometry the
+# first pass chose, keeping its DETECTOR_CONFIG.
+DETECTOR_PRELUDE='if [ -n "${DETECTOR_PATH:-}" ] && [ -f "${DETECTOR_PATH}/../../bin/thisepic.sh" ]; then . "${DETECTOR_PATH}/../../bin/thisepic.sh" "${DETECTOR_CONFIG:-epic}"; fi'
+
+# Run one bash command string in the container with the detector env restored.
+# One argument is a shell string (pipes, ;); several are quoted as argv.
+# LOCAL_PRELUDE, when set (a run on dev/epic), follows the detector prelude.
+LOCAL_PRELUDE=""
+in_container() {
+  local sh cmd
+  sh="$(resolve_eic_shell)"
+  if [[ $# -eq 1 ]]; then cmd="$1"; else cmd="$(printf '%q ' "$@")"; cmd="${cmd% }"; fi
+  "${sh}" -- "${DETECTOR_PRELUDE}
+${LOCAL_PRELUDE}
+${cmd}"
+}
+
+cmd_exec() {
+  [[ $# -ge 1 ]] || die "usage: epic-run exec <command...>   (one quoted string runs through bash)"
+  in_container "$@"
+}
+
+cmd_shell() {
+  local sh; sh="$(resolve_eic_shell)"
+  log "entering eic-shell ($(eic_shell_tag "${sh}")). Type 'exit' to leave."
+  exec "${sh}" -- "${DETECTOR_PRELUDE}
+exec bash --norc --noprofile"
+}
+
+# Container smoke test: tools present, geometry resolves, and for a full
+# YY.MM.P-stable tag the loaded geometry is that release (not epic-main).
+cmd_smoke() {
+  local tag out rc=0 want
+  tag="$(eic_shell_tag "$(resolve_eic_shell)")"
+  out="$(in_container '
+fail=0
+for t in npsim ddsim eicrecon root python3; do
+  if command -v "$t" >/dev/null 2>&1; then echo "tool $t: ok"; else echo "tool $t: MISSING"; fail=1; fi
+done
+if ddsim --help >/dev/null 2>&1; then echo "ddsim --help: ok"; else echo "ddsim --help: FAILED"; fail=1; fi
+grep -h -e "jug_" /etc/jug_info 2>/dev/null | tail -1 | sed "s/^ *- */image: /"
+echo "DETECTOR_PATH=${DETECTOR_PATH:-}"
+echo "DETECTOR_CONFIG=${DETECTOR_CONFIG:-}"
+echo "DETECTOR_VERSION=${DETECTOR_VERSION:-}"
+if [ -n "${DETECTOR_PATH:-}" ] && [ -f "${DETECTOR_PATH}/${DETECTOR_CONFIG:-epic}.xml" ]; then
+  echo "geometry ${DETECTOR_CONFIG}.xml: ok"
+else
+  echo "geometry: NOT FOUND"; fail=1
+fi
+lib="$(readlink -f "${DETECTOR_PATH:-/nonexistent}/../../lib" 2>/dev/null)"
+case ":${LD_LIBRARY_PATH:-}:" in
+  *":${lib}:"*) [ -n "$lib" ] && echo "detector libraries on LD_LIBRARY_PATH: ok" ;;
+  *) echo "detector libraries on LD_LIBRARY_PATH: MISSING ($lib)"; fail=1 ;;
+esac
+exit "$fail"
+' 2>&1)" || rc=$?
+  printf '%s\n' "${out}"
+  if [[ "${tag}" =~ ^([0-9]{2}\.[0-9]{2}\.[0-9]+)-stable$ ]]; then
+    want="${BASH_REMATCH[1]}"
+    if grep -qx "DETECTOR_VERSION=${want}" <<<"${out}"; then
+      echo "geometry version matches tag ${tag}: ok"
+    else
+      echo "geometry version: expected ${want} for tag ${tag} (is DETECTOR_PATH or DETECTOR_CONFIG set in your host shell?)"
+      rc=1
+    fi
+  fi
+  (( rc == 0 )) && echo "smoke: PASS" || { echo "smoke: FAIL"; return 1; }
+}
+
+# --- stages (simulate / reconstruct / analyze) ---------------------------------
+STUDY_RE='^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$'
+
+plugin_version() { sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "${PLUGIN_ROOT}/.claude-plugin/plugin.json"; }
+
+# Run scripts/epic_stage.py in the container, fed on stdin (no plugin mount
+# needed). EPIC_RUN_DRYRUN=1 runs it on the host with --dry-run instead.
+stage_python() {
+  if [[ -n "${EPIC_RUN_DRYRUN:-}" ]]; then
+    python3 "${PLUGIN_ROOT}/scripts/epic_stage.py" --dry-run "$@"; return
+  fi
+  in_container python3 - "$@" < "${PLUGIN_ROOT}/scripts/epic_stage.py"
+}
+
+# Absolute path of an existing run folder inside this workspace.
+resolve_run_dir() {
+  local d="${1:-}" root
+  [[ -n "${d}" ]] || die "usage: epic-run $2 <run-dir>"
+  [[ -f "${d}/config.json" ]] || die "not a run folder (no config.json): ${d}"
+  root="$(find_workspace_root)" || die "not inside an epic-helper workspace"
+  d="$(cd "${d}" && pwd -P)"
+  [[ "${d}" == "${root}"/* ]] || die "run folder is outside this workspace: ${d}"
+  printf '%s' "${d}"
+}
+
+cmd_simulate() {
+  local name="${1:-}" root study run_id run_dir a new_study=0
+  [[ $# -ge 1 ]] && shift
+  [[ "${name}" =~ ${STUDY_RE} ]] || die "study name must match ${STUDY_RE}: '${name}'"
+  local plugins="" prev="" dev_json local_dev=""
+  local -a pass=()
+  for a in "$@"; do
+    case "${a}" in --run-dir*|--workspace-tag*|--plugin-version*|--eicrecon-my*|--local-json*|--local-epic-json*|--local-eicrecon-json*) die "${a%%=*} is set by epic-run, not by the caller" ;; esac
+    [[ "${prev}" == --plugins ]] && plugins="${a}"
+    [[ "${a}" == --plugins=* ]] && plugins="${a#*=}"
+    if [[ "${prev}" == --dev ]]; then local_dev="${a}"
+    elif [[ "${a}" == --dev=* ]]; then local_dev="${a#*=}"
+    elif [[ "${a}" != --dev ]]; then pass+=("${a}"); fi
+    prev="${a}"
+  done
+  [[ "${prev}" == --dev ]] && die "--dev needs a value: epic, eicrecon or epic,eicrecon"
+  set -- ${pass[@]+"${pass[@]}"}
+  root="$(find_workspace_root)" || die "not inside an epic-helper workspace; run 'epic-run init' first"
+  local -a dev=()
+  local c reco=0
+  for a in "$@"; do [[ "${a}" == --reconstruct ]] && reco=1; done
+  for c in ${local_dev//,/ }; do
+    case "${c}" in
+      epic) use_local epic "${root}"; dev+=(--local-epic-json "${LOCAL_JSON}") ;;
+      eicrecon)
+        (( reco )) || die "--dev eicrecon applies to reconstruction; add --reconstruct"
+        no_plugins_with_local_eicrecon "${plugins}"
+        use_local eicrecon "${root}"; dev+=(--local-eicrecon-json "${LOCAL_JSON}") ;;
+      *) die "--dev takes epic, eicrecon or epic,eicrecon: '${local_dev}'" ;;
+    esac
+  done
+  if [[ -n "${plugins}" ]]; then
+    dev_json="$(plugin_stage_args "${root}" "${plugins}")"
+    dev+=(--eicrecon-my "${root}/dev/EICrecon_MY" --local-json "${dev_json}")
+  fi
+  study="${root}/study/${name}"
+  run_id="$(date -u +%Y%m%d-%H%M%S)-$(printf '%04x%02x' "${RANDOM}" "$((RANDOM % 256))")"
+  run_dir="${study}/runs/${run_id}"
+  if [[ -z "${EPIC_RUN_DRYRUN:-}" ]]; then
+    if [[ ! -d "${study}" ]]; then
+      mkdir -p "${study}"; cp -rn "${PLUGIN_ROOT}/templates/study/." "${study}/"; new_study=1
+    fi
+    mkdir -p "${run_dir}"
+  fi
+  local rc=0
+  (cd "${root}" && stage_python simulate "$@" ${dev[@]+"${dev[@]}"} --run-dir "${run_dir}" \
+     --workspace-tag "$(marker_get "${root}" tag)" --plugin-version "$(plugin_version)") || rc=$?
+  [[ -n "${EPIC_RUN_DRYRUN:-}" ]] && return "${rc}"
+  # Rejected before any stage started (bad config, missing input...): leave no trace.
+  if [[ ! -f "${run_dir}/config.json" ]]; then
+    log "simulate rejected before any stage started (exit ${rc}); removed the empty run folder"
+    rm -rf "${run_dir}"
+    rmdir "${study}/runs" 2>/dev/null || true
+    (( new_study )) && [[ ! -d "${study}/runs" ]] && rm -rf "${study}"
+    return "${rc}"
+  fi
+  (( new_study )) && log "new study: ${study}"
+  echo "run dir: ${run_dir}"
+  return "${rc}"
+}
+
+# Plugins under dev/plugins are built against the image's EICrecon; loading them into a
+# local EICrecon could crash on a changed ABI.
+no_plugins_with_local_eicrecon() {
+  [[ -z "$1" ]] || die "--plugins are built against the image's EICrecon and cannot run with --dev eicrecon; put that code in dev/EICrecon instead, or drop --dev eicrecon"
+}
+
+cmd_reconstruct() {
+  local d root plugins="" a local_dev=""
+  d="$(resolve_run_dir "${1:-}" reconstruct)"; shift
+  local -a args=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --dev) local_dev="${2:?--dev needs a value: eicrecon}"; shift 2 ;;
+      --dev=*) local_dev="${1#*=}"; shift ;;
+      --plugins) plugins="${2:?--plugins needs a value}"; args+=("$1" "$2"); shift 2 ;;
+      --plugins=*) plugins="${1#*=}"; args+=("$1"); shift ;;
+      --set|--keep) args+=("$1" "${2:?$1 needs a value}"); shift 2 ;;
+      --set=*|--keep=*) args+=("$1"); shift ;;
+      *) die "unknown reconstruct option: $1 (allowed: --plugins, --set, --keep, --dev eicrecon)" ;;
+    esac
+  done
+  case "${local_dev}" in
+    ""|eicrecon) ;;
+    *epic*) die "the geometry of a run is fixed when it is simulated; reconstruct takes --dev eicrecon only" ;;
+    *) die "reconstruct takes --dev eicrecon only: '${local_dev}'" ;;
+  esac
+  [[ -n "${local_dev}" ]] && no_plugins_with_local_eicrecon "${plugins}"
+  root="$(find_workspace_root)"
+  [[ -n "${plugins}" ]] && { a="$(plugin_stage_args "${root}" "${plugins}")"; args+=(--eicrecon-my "${root}/dev/EICrecon_MY" --local-json "${a}"); }
+  # A run simulated on dev/epic is reconstructed on dev/epic; epic_stage.py checks it is unchanged.
+  if grep -q '"geometry": "dev/epic"' "${d}/config.json"; then
+    use_local epic "${root}"; args+=(--local-epic-json "${LOCAL_JSON}")
+  fi
+  if [[ -n "${local_dev}" ]]; then
+    use_local eicrecon "${root}"; args+=(--local-eicrecon-json "${LOCAL_JSON}")
+  fi
+  (cd "${d}" && stage_python reconstruct --run-dir "${d}" ${args[@]+"${args[@]}"})
+}
+
+cmd_analyze() {
+  local d; d="$(resolve_run_dir "${1:-}" analyze)"
+  (cd "${d}" && stage_python analyze --run-dir "${d}")
+}
+
+# --- developer code under dev/ (Phase 3a: user EICrecon plugins) -----------------
+# dev/plugins/<name>/ holds a plugin's source and its build/; `dev build` installs
+# <name>.so into dev/EICrecon_MY/plugins/ and writes dev/plugins/<name>/.epic-build,
+# the stamp a run checks so it never uses a build that is stale or made for another tag.
+PLUGIN_RE='^[A-Za-z][A-Za-z0-9_]{0,63}$'
+STAMP_VALUE_RE='^[A-Za-z0-9_.:+-]*$'
+
+dev_root() { find_workspace_root || die "not inside an epic-helper workspace; run 'epic-run init' first"; }
+
+# Content hash of a source tree, ignoring build products, VCS data and the stamp.
+src_hash() {
+  local -a sum=(sha256sum)
+  command -v sha256sum >/dev/null 2>&1 || sum=(shasum -a 256)
+  (cd "$1" && find . -type f ! -path './build/*' ! -path './.git/*' ! -name .epic-build -print0 \
+     | LC_ALL=C sort -z | xargs -0 "${sum[@]}" | "${sum[@]}" | cut -c1-16)
+}
+
+# "<commit>" or "<commit>+dirty" when the folder is in a git work tree, else empty.
+src_git() {
+  local c
+  c="$(git -C "$1" rev-parse --short HEAD 2>/dev/null)" || return 0
+  [[ -n "$(git -C "$1" status --porcelain -- . ':(exclude)build' ':(exclude)install' 2>/dev/null | head -1)" ]] && c+="+dirty"
+  printf '%s' "${c}"
+}
+
+stamp_get() { [[ -f "$1" ]] || return 0; sed -n "s/^$2=//p" "$1" | tail -1; }
+
+# Why a plugin can't be used for a run in this workspace (empty if it can).
+plugin_problem() {
+  local root="$1" name="$2" dir stamp tag v
+  dir="${root}/dev/plugins/${name}"; stamp="${dir}/.epic-build"
+  tag="$(marker_get "${root}" tag)"
+  [[ -d "${dir}" ]] || { echo "no dev/plugins/${name} (create it with 'epic-run dev new-plugin ${name}')"; return; }
+  [[ -f "${stamp}" && -f "${root}/dev/EICrecon_MY/plugins/${name}.so" ]] \
+    || { echo "not built (run 'epic-run dev build ${name}')"; return; }
+  v="$(stamp_get "${stamp}" tag)"
+  [[ "${v}" == "${tag}" ]] || { echo "built for tag ${v}, this workspace uses ${tag} (rebuild: 'epic-run dev build ${name}')"; return; }
+  v="$(stamp_get "${stamp}" eicrecon)"
+  [[ "${v}" == image ]] || { echo "built against EICrecon '${v}', this run uses the image's (rebuild: 'epic-run dev build ${name}')"; return; }
+  [[ "$(stamp_get "${stamp}" source_hash)" == "$(src_hash "${dir}")" ]] \
+    || { echo "source changed since the last build (rebuild: 'epic-run dev build ${name}')"; return; }
+}
+
+# Check every plugin named for a run; echo the JSON list recorded in config.json.
+plugin_stage_args() {
+  local root="$1" list="$2" name why json="" stamp k v
+  local -a names
+  IFS=, read -ra names <<<"${list}"
+  [[ ${#names[@]} -gt 0 ]] || die "--plugins needs at least one name"
+  for name in "${names[@]}"; do
+    [[ "${name}" =~ ${PLUGIN_RE} ]] || die "plugin name must match ${PLUGIN_RE}: '${name}'"
+    why="$(plugin_problem "${root}" "${name}")"
+    if [[ -n "${why}" ]]; then
+      # A dry run previews a plan whose plugin may not exist or be built yet.
+      [[ -n "${EPIC_RUN_DRYRUN:-}" ]] || die "plugin ${name}: ${why}"
+      log "dry run: plugin ${name}: ${why}; the real run refuses until that is fixed"
+    fi
+    stamp="${root}/dev/plugins/${name}/.epic-build"
+    json+="${json:+,}{\"name\":\"${name}\""
+    for k in source_hash git built_utc eicrecon; do
+      v="$(stamp_get "${stamp}" "${k}")"
+      [[ "${v}" =~ ${STAMP_VALUE_RE} ]] || die "unexpected ${k} in ${stamp}: ${v}"
+      json+=",\"${k}\":\"${v}\""
+    done
+    json+="}"
+  done
+  printf '[%s]' "${json}"
+}
+
+# --- dev/epic: a local detector geometry (Phase 3b) ----------------------------------
+# dev/epic is a clone of eic/epic, built into dev/epic/install. Its stamp hash covers the
+# sources and install/ (a direct edit there is seen too), not build/ or .git/. Check
+# outputs go to dev/checks/epic/, outside the hashed tree.
+REF_RE='^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$'
+URL_RE='^https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._~/-]+$'
+CONFIG_RE='^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$'
+
+# The two local components: dev/epic (geometry) and dev/EICrecon (reconstruction).
+comp_dir()  { case "$1" in epic) echo dev/epic ;; eicrecon) echo dev/EICrecon ;; esac; }
+comp_this() { case "$1" in epic) echo install/bin/thisepic.sh ;; eicrecon) echo install/bin/eicrecon-this.sh ;; esac; }
+comp_url()  { case "$1" in epic) echo https://github.com/eic/epic ;; eicrecon) echo https://github.com/eic/EICrecon ;; esac; }
+
+comp_problem() {
+  local c="$1" root="$2" d dir stamp tag v
+  d="$(comp_dir "${c}")"; dir="${root}/${d}"; stamp="${dir}/.epic-build"; tag="$(marker_get "${root}" tag)"
+  [[ -d "${dir}" ]] || { echo "no ${d} (get it with 'epic-run dev get ${c}')"; return; }
+  [[ -f "${stamp}" && -f "${dir}/$(comp_this "${c}")" ]] || { echo "not built (run 'epic-run dev build ${c}')"; return; }
+  v="$(stamp_get "${stamp}" tag)"
+  [[ "${v}" == "${tag}" ]] || { echo "built for tag ${v}, this workspace uses ${tag} (rebuild: 'epic-run dev build ${c}')"; return; }
+  [[ "$(stamp_get "${stamp}" source_hash)" == "$(src_hash "${dir}")" ]] \
+    || { echo "${d} changed since the last build (rebuild: 'epic-run dev build ${c}')"; return; }
+}
+
+# Container lines that switch to the local build, then fail unless it is really in use.
+comp_prelude() {
+  local c="$1" inst; inst="$(printf %q "$2/$(comp_dir "$1")/install")"
+  if [[ "${c}" == epic ]]; then cat <<EOF
+__epic_local=${inst}
+. "\${__epic_local}/bin/thisepic.sh" "\${DETECTOR_CONFIG:-epic}" || exit 3
+case "\${DETECTOR_PATH}" in "\${__epic_local}"/*) ;; *) echo "[epic-run] error: dev/epic is not active (DETECTOR_PATH=\${DETECTOR_PATH})" >&2; exit 3 ;; esac
+__found=""
+for __d in \$(echo "\${LD_LIBRARY_PATH}" | tr : ' '); do
+  [ -e "\${__d}/libepic.so" ] || continue
+  case "\${__d}" in "\${__epic_local}"/*) __found=1; break ;; *) echo "[epic-run] error: the first libepic.so on LD_LIBRARY_PATH is in \${__d}, not dev/epic" >&2; exit 3 ;; esac
+done
+[ -n "\${__found}" ] || { echo "[epic-run] error: no libepic.so of dev/epic on LD_LIBRARY_PATH" >&2; exit 3; }
+EOF
+  else cat <<EOF
+__reco_local=\$(readlink -f ${inst})
+. "\${__reco_local}/bin/eicrecon-this.sh" || exit 3
+case "\$(readlink -f "\$(command -v eicrecon)")" in "\${__reco_local}"/*) ;; *) echo "[epic-run] error: dev/EICrecon is not active (eicrecon is \$(command -v eicrecon))" >&2; exit 3 ;; esac
+case "\$(readlink -f "\${JANA_PLUGIN_PATH%%:*}")" in "\${__reco_local}"/*) ;; *) echo "[epic-run] error: the first JANA_PLUGIN_PATH entry is not dev/EICrecon (\${JANA_PLUGIN_PATH%%:*})" >&2; exit 3 ;; esac
+EOF
+  fi
+}
+
+# Check a local component for a run (die if unusable, a note on a dry run), add its
+# prelude to LOCAL_PRELUDE, and set LOCAL_JSON, recorded in config.json. Call it
+# directly, not in $(...): a subshell would drop LOCAL_PRELUDE.
+LOCAL_JSON=""
+use_local() {
+  local c="$1" root="$2" why stamp k v json=""
+  why="$(comp_problem "${c}" "${root}")"
+  if [[ -n "${why}" ]]; then
+    [[ -n "${EPIC_RUN_DRYRUN:-}" ]] || die "$(comp_dir "${c}"): ${why}"
+    log "dry run: $(comp_dir "${c}"): ${why}; the real run refuses until that is fixed"
+  fi
+  stamp="${root}/$(comp_dir "${c}")/.epic-build"
+  for k in source_hash git built_utc; do
+    v="$(stamp_get "${stamp}" "${k}")"
+    [[ "${v}" =~ ${STAMP_VALUE_RE} ]] || die "unexpected ${k} in ${stamp}: ${v}"
+    json+="${json:+,}\"${k}\":\"${v}\""
+  done
+  LOCAL_PRELUDE+="${LOCAL_PRELUDE:+$'\n'}$(comp_prelude "${c}" "${root}")"
+  LOCAL_JSON="$(printf '{"path":"%s",%s}' "$(comp_dir "${c}")" "${json}")"
+}
+
+dev_get() {
+  local c="${1:-}" ref="" url root d dir
+  [[ $# -gt 0 ]] && shift
+  [[ "${c}" == epic || "${c}" == eicrecon ]] || die "usage: epic-run dev get epic|eicrecon [--ref R] [--url URL]"
+  url="$(comp_url "${c}")"
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --ref) ref="${2:?--ref needs a value}"; shift 2 ;;
+      --ref=*) ref="${1#*=}"; shift ;;
+      --url) url="${2:?--url needs a value}"; shift 2 ;;
+      --url=*) url="${1#*=}"; shift ;;
+      *) die "unknown dev get option: $1 (allowed: --ref, --url)" ;;
+    esac
+  done
+  [[ -z "${ref}" || "${ref}" =~ ${REF_RE} ]] || die "--ref must match ${REF_RE}: '${ref}'"
+  [[ "${url}" =~ ${URL_RE} && "${url}" != *..* ]] || die "--url must be an https:// git URL: '${url}'"
+  root="$(dev_root)"; d="$(comp_dir "${c}")"; dir="${root}/${d}"
+  [[ -e "${dir}" ]] && die "${d} already exists; edit it there, or remove it yourself to start over"
+  if [[ -n "${ref}" || "${url}" != "$(comp_url "${c}")" ]]; then
+    log "warning: another ref or fork than the image's ${c} may not build against this image's libraries"
+  fi
+  local default_ref='${DETECTOR_VERSION}' default_txt="the epic version of the image, \$DETECTOR_VERSION"
+  if [[ "${c}" == eicrecon ]]; then
+    default_ref='v$(eicrecon --version 2>/dev/null | sed -n "s/^EICrecon version: //p")'
+    default_txt="the EICrecon version of the image (v<eicrecon --version>)"
+  fi
+  if [[ -n "${EPIC_RUN_DRYRUN:-}" ]]; then
+    echo "dry run: would clone ${url} at ${ref:-${default_txt}} into ${d}"
+    return
+  fi
+  mkdir -p "${root}/dev"
+  in_container "set -e
+ref=$(printf %q "${ref}"); [ -n \"\${ref}\" ] || ref=\"${default_ref}\"
+case \"\${ref}\" in ''|v) echo '[epic-run] error: cannot tell the image version; pass --ref' >&2; exit 2 ;; esac
+echo \"[epic-run] cloning $(printf %q "${url}") at \${ref} into ${d}\"
+git clone --quiet --depth 1 --branch \"\${ref}\" -- $(printf %q "${url}") $(printf %q "${dir}")
+git -C $(printf %q "${dir}") log -1 --format='[epic-run] ${d} at %h (%cs) %s'"
+  if [[ "${c}" == epic ]]; then echo "next: edit dev/epic/compact/..., then 'epic-run dev build epic'"
+  else echo "next: edit dev/EICrecon/src/..., then 'epic-run dev build eicrecon' (about 11 min with -j 2)"; fi
+}
+
+dev_build_comp() {
+  local c="$1" jobs="$2" root d dir tag rc=0 mins
+  root="$(dev_root)"; d="$(comp_dir "${c}")"; dir="${root}/${d}"; tag="$(marker_get "${root}" tag)"
+  mins="$([[ "${c}" == epic ]] && echo 2 || echo 11)"
+  if [[ -n "${EPIC_RUN_DRYRUN:-}" ]]; then
+    echo "dry run: would build ${d} with cmake -j ${jobs} in the container (tag ${tag}) and install it into ${d}/install"
+    return
+  fi
+  [[ -f "${dir}/CMakeLists.txt" ]] || die "no ${d} (get it with 'epic-run dev get ${c}')"
+  mkdir -p "${dir}/build"
+  log "building ${d} with ${jobs} jobs (about ${mins} min with 2, less when rebuilding; log: ${d}/build/epic-build.log)"
+  in_container "cd $(printf %q "${dir}") && { cmake -B build -S . -DCMAKE_INSTALL_PREFIX=install && cmake --build build -j ${jobs} && cmake --install build; } > build/epic-build.log 2>&1" || rc=$?
+  if (( rc != 0 )); then
+    tail -30 "${dir}/build/epic-build.log" >&2
+    die "build of ${d} failed (exit ${rc}); full log: ${d}/build/epic-build.log"
+  fi
+  [[ -f "${dir}/$(comp_this "${c}")" ]] || die "build finished but ${d}/$(comp_this "${c}") is missing"
+  printf 'kind=%s\ntag=%s\nsource_hash=%s\ngit=%s\nbuilt_utc=%s\n' \
+    "${c}" "${tag}" "$(src_hash "${dir}")" "$(src_git "${dir}")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${dir}/.epic-build"
+  echo "built: ${d}/install (tag ${tag})"
+  if [[ "${c}" == epic ]]; then
+    echo "use it: epic-run simulate <study> ... --dev epic   (check first: epic-run dev overlaps --config <config>)"
+  else
+    echo "use it: epic-run reconstruct <run dir> --dev eicrecon, or simulate ... --reconstruct --dev eicrecon"
+  fi
+}
+
+# dev overlaps / dev display: Geant4 overlap check or a TGeo export of one config of dev/epic.
+dev_epic_check() {
+  local kind="$1" config="" root out log rc=0 n
+  shift
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --config) config="${2:?--config needs a value}"; shift 2 ;;
+      --config=*) config="${1#*=}"; shift ;;
+      *) die "unknown dev ${kind} option: $1 (allowed: --config)" ;;
+    esac
+  done
+  [[ "${config}" =~ ${CONFIG_RE} ]] || die "usage: epic-run dev ${kind} --config <config>  (for example epic_vertex_only; the full detector takes long)"
+  root="$(dev_root)"
+  if [[ -n "${EPIC_RUN_DRYRUN:-}" ]]; then
+    echo "dry run: would run the ${kind} check of dev/epic config ${config}; output in dev/checks/epic/"
+    return
+  fi
+  local why; why="$(comp_problem epic "${root}")"; [[ -z "${why}" ]] || die "dev/epic: ${why}"
+  [[ -f "${root}/dev/epic/install/share/epic/${config}.xml" ]] || die "no config ${config}.xml in dev/epic/install/share/epic"
+  out="${root}/dev/checks/epic"; mkdir -p "${out}"
+  LOCAL_PRELUDE="$(comp_prelude epic "${root}")"
+  if [[ "${kind}" == overlaps ]]; then
+    log="${out}/overlaps-${config}.log"
+    log "overlap check of ${config} (26 s for epic_vertex_only; log: dev/checks/epic/overlaps-${config}.log)"
+    in_container "cd $(printf %q "${out}") && python3 $(printf %q "${root}/dev/epic/scripts/checkOverlaps.py") -c \"\${DETECTOR_PATH}/${config}.xml\" > $(printf %q "${log}") 2>&1" || rc=$?
+    n="$(grep -c 'Overlap is detected' "${log}" || true)"
+    if (( rc == 0 )) && grep -q 'overlaps check completed' "${log}" && (( n == 0 )); then
+      echo "overlaps: none in ${config} (log: dev/checks/epic/overlaps-${config}.log)"
+    else
+      grep -A3 'Overlap is detected' "${log}" | head -40 >&2 || true
+      die "overlaps: ${n} found in ${config}, check exit ${rc} (log: dev/checks/epic/overlaps-${config}.log)"
+    fi
+  else
+    in_container "cd $(printf %q "${out}") && dd_web_display -o $(printf %q "${out}/${config}.root") --export \"\${DETECTOR_PATH}/${config}.xml\" > $(printf %q "${out}/display-${config}.log") 2>&1" \
+      || die "dd_web_display failed (log: dev/checks/epic/display-${config}.log)"
+    [[ -s "${out}/${config}.root" ]] || die "dd_web_display wrote no file (log: dev/checks/epic/display-${config}.log)"
+    echo "geometry file: dev/checks/epic/${config}.root"
+    echo "view it: open https://root.cern/js/latest/ in a browser and load the file, or run 'root ${config}.root' and browse it"
+  fi
+}
+
+dev_new_plugin() {
+  local name="" kind=processor root dir
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --factory) kind=factory; shift ;;
+      -*) die "unknown dev new-plugin option: $1" ;;
+      *) [[ -z "${name}" ]] || die "one plugin name only"; name="$1"; shift ;;
+    esac
+  done
+  [[ "${name}" =~ ${PLUGIN_RE} ]] || die "plugin name must match ${PLUGIN_RE} (it becomes a C++ class and a file name): '${name}'"
+  case "$(printf '%s' "${name}" | tr '[:upper:]' '[:lower:]')" in epic|eicrecon) die "'${name}' is reserved for dev/epic and dev/EICrecon; pick another plugin name" ;; esac
+  root="$(dev_root)"; dir="${root}/dev/plugins/${name}"
+  [[ -e "${dir}" ]] && die "dev/plugins/${name} already exists; pick another name"
+  if [[ -n "${EPIC_RUN_DRYRUN:-}" ]]; then
+    echo "dry run: would write dev/plugins/${name}/CMakeLists.txt and ${name}.cc from the ${kind} starter"
+    return
+  fi
+  mkdir -p "${dir}"
+  sed "s/@NAME@/${name}/g" "${PLUGIN_ROOT}/templates/dev/CMakeLists.txt" > "${dir}/CMakeLists.txt"
+  sed "s/@NAME@/${name}/g" "${PLUGIN_ROOT}/templates/dev/${kind}.cc" > "${dir}/${name}.cc"
+  echo "new ${kind} plugin: dev/plugins/${name}/ (CMakeLists.txt, ${name}.cc)"
+  if [[ "${kind}" == factory ]]; then
+    echo "collection: ${name}HighMomentumParticles   parameter: ${name}:${name}HighMomentumParticles:pMin"
+  else
+    echo "histograms: ${name}_p in the run's hists.root"
+  fi
+  echo "next: epic-run dev build ${name}"
+}
+
+dev_build() {
+  local name="" jobs=2 root dir rc=0 tag
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -j) jobs="${2:?-j needs a number}"; shift 2 ;;
+      -j*) jobs="${1#-j}"; shift ;;
+      -*) die "unknown dev build option: $1" ;;
+      *) [[ -z "${name}" ]] || die "one plugin name only"; name="$1"; shift ;;
+    esac
+  done
+  [[ "${jobs}" =~ ^[1-9][0-9]?$ ]] || die "-j must be 1-99: ${jobs}"
+  [[ "${name}" == epic || "${name}" == eicrecon ]] && { dev_build_comp "${name}" "${jobs}"; return; }
+  [[ "${name}" =~ ${PLUGIN_RE} ]] || die "usage: epic-run dev build <plugin>|epic|eicrecon [-j N]"
+  root="$(dev_root)"; dir="${root}/dev/plugins/${name}"
+  tag="$(marker_get "${root}" tag)"
+  if [[ -n "${EPIC_RUN_DRYRUN:-}" ]]; then
+    echo "dry run: would build dev/plugins/${name} with cmake -j ${jobs} in the container (tag ${tag}) and install ${name}.so into dev/EICrecon_MY/plugins/"
+    return
+  fi
+  [[ -f "${dir}/CMakeLists.txt" ]] || die "no dev/plugins/${name}/CMakeLists.txt (create it with 'epic-run dev new-plugin ${name}')"
+  mkdir -p "${dir}/build" "${root}/dev/EICrecon_MY/plugins"
+  log "building ${name} against the image's EICrecon (log: dev/plugins/${name}/build/epic-build.log)"
+  # A user plugin with an image plugin's name would shadow it, so refuse the name.
+  in_container "cd $(printf %q "${dir}") && export EICrecon_MY=$(printf %q "${root}/dev/EICrecon_MY") && {
+for d in \$(echo \"\${JANA_PLUGIN_PATH:-}\" | tr : ' '); do
+  [ -e \"\$d/${name}.so\" ] && { echo \"[epic-run] error: the image already has a plugin named ${name} (\$d); pick another name\"; exit 3; }
+done
+cmake -B build -S . && cmake --build build -j ${jobs} && cmake --install build
+} > build/epic-build.log 2>&1" || rc=$?
+  if (( rc != 0 )); then
+    tail -30 "${dir}/build/epic-build.log" >&2
+    die "build of ${name} failed (exit ${rc}); full log: dev/plugins/${name}/build/epic-build.log"
+  fi
+  [[ -f "${root}/dev/EICrecon_MY/plugins/${name}.so" ]] || die "build finished but dev/EICrecon_MY/plugins/${name}.so is missing"
+  printf 'kind=plugin\ntag=%s\neicrecon=image\nsource_hash=%s\ngit=%s\nbuilt_utc=%s\n' \
+    "${tag}" "$(src_hash "${dir}")" "$(src_git "${dir}")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${dir}/.epic-build"
+  echo "built: dev/EICrecon_MY/plugins/${name}.so (tag ${tag})"
+  echo "use it: epic-run reconstruct <run dir> --plugins ${name}   (or simulate ... --reconstruct --plugins ${name})"
+}
+
+dev_status() {
+  local root dir name why any=0
+  root="$(dev_root)"
+  local c d
+  for c in epic eicrecon; do
+    d="$(comp_dir "${c}")"
+    [[ -d "${root}/${d}" ]] || continue
+    why="$(comp_problem "${c}" "${root}")"
+    echo "$([[ "${c}" == epic ]] && echo geometry || echo reconstruction) (${d}, installed into ${d}/install/):"
+    printf '  %-24s %s\n' "${c}" "${why:-ready (built $(stamp_get "${root}/${d}/.epic-build" built_utc), git $(stamp_get "${root}/${d}/.epic-build" git))}"
+  done
+  echo "plugins (dev/plugins/, installed into dev/EICrecon_MY/plugins/):"
+  for dir in "${root}"/dev/plugins/*/; do
+    [[ -d "${dir}" ]] || continue
+    any=1; name="$(basename "${dir}")"
+    why="$(plugin_problem "${root}" "${name}")"
+    printf '  %-24s %s\n' "${name}" "${why:-ready (built $(stamp_get "${dir}.epic-build" built_utc))}"
+  done
+  (( any )) || echo "  (none; create one with 'epic-run dev new-plugin <name> [--factory]')"
+}
+
+cmd_dev() {
+  local sub="${1:-}"; [[ $# -gt 0 ]] && shift
+  case "${sub}" in
+    new-plugin) dev_new_plugin "$@" ;;
+    get)        dev_get "$@" ;;
+    build)      dev_build "$@" ;;
+    overlaps)   dev_epic_check overlaps "$@" ;;
+    display)    dev_epic_check display "$@" ;;
+    status)     dev_status "$@" ;;
+    *) die "usage: epic-run dev new-plugin <name> [--factory] | get epic [--ref R] [--url U] | build <plugin>|epic [-j N] | overlaps --config C | display --config C | status" ;;
+  esac
+}
+
+# --- feedback: GitHub issue drafts about the plugin (Phase 4) ------------------------
+# `feedback` writes a scrubbed draft; `feedback --send` files an edited draft, after the
+# user approved it. Both run on the host.
+plugin_version() { sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "${PLUGIN_ROOT}/.claude-plugin/plugin.json"; }
+
+cmd_feedback() {
+  local root run_dir="" title="" send="" agent="terminal" rt ver
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --title) title="${2:?--title needs a value}"; shift 2 ;;
+      --title=*) title="${1#*=}"; shift ;;
+      --send) send="${2:?--send needs a draft file}"; shift 2 ;;
+      -*) die "unknown feedback option: $1 (allowed: --title, --send)" ;;
+      *) [[ -z "${run_dir}" ]] || die "feedback takes one run folder"; run_dir="$1"; shift ;;
+    esac
+  done
+  root="$(find_workspace_root)" || die "not inside an epic-helper workspace"
+  local fb=(python3 -I "${PLUGIN_ROOT}/scripts/epic_feedback.py")
+  if [[ -n "${send}" ]]; then
+    [[ -f "${send}" ]] || die "no draft ${send}"
+    "${fb[@]}" check --workspace "${root}" --plugin "${PLUGIN_ROOT}" --repo "${FEEDBACK_REPO}" --what title "${send}" >/dev/null \
+      || die "not sending ${send}; fix the draft first"
+    local t; t="$("${fb[@]}" check --workspace "${root}" --plugin "${PLUGIN_ROOT}" --repo "${FEEDBACK_REPO}" --what title "${send}")"
+    if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+      if [[ -n "${EPIC_RUN_DRYRUN:-}" ]]; then
+        echo "dry run: would file '${t}' on ${FEEDBACK_REPO} with gh (label agent-feedback)"; return
+      fi
+      "${fb[@]}" check --workspace "${root}" --plugin "${PLUGIN_ROOT}" --repo "${FEEDBACK_REPO}" --what body "${send}" \
+        | gh issue create --repo "${FEEDBACK_REPO}" --label agent-feedback --title "${t}" --body-file - \
+        || die "gh issue create failed; the draft is kept at ${send}"
+    else
+      [[ -n "${EPIC_RUN_DRYRUN:-}" ]] && echo "dry run: gh is not logged in; the user would open this link:"
+      echo "Open this link to file the issue (GitHub shows it for review before anything is posted):"
+      "${fb[@]}" check --workspace "${root}" --plugin "${PLUGIN_ROOT}" --repo "${FEEDBACK_REPO}" --what url "${send}"
+    fi
+    return
+  fi
+  if [[ -n "${run_dir}" ]]; then
+    run_dir="$(cd "${run_dir}" 2>/dev/null && pwd)" || die "no run folder ${run_dir}"
+    [[ -f "${run_dir}/config.json" ]] || die "${run_dir} has no config.json"
+  fi
+  [[ -n "${CLAUDECODE:-}" ]] && agent="Claude Code"
+  [[ -n "${CODEX_THREAD_ID:-}${CODEX_CI:-}" ]] && agent="Codex"
+  rt="$(container_runtime || echo none)"
+  [[ "${rt}" != none ]] && rt="${rt} $("${rt}" --version 2>/dev/null | head -1 | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)"
+  ver="$(plugin_version)"
+  "${fb[@]}" draft --workspace "${root}" --plugin "${PLUGIN_ROOT}" --version "${ver}" --agent "${agent}" \
+    --tag "$(marker_get "${root}" tag)" --runtime "${rt}" --os "$(uname -sm)" --title "${title}" \
+    ${run_dir:+--run-dir "${run_dir}"}
+  echo "next: fill in the three sections, show the draft to the user, and only with their approval run"
+  echo "      epic-run feedback --send <draft>   (files it with gh if logged in, otherwise prints a link)"
+}
+
+usage() {
+  cat <<EOF
+epic-run — run the ePIC software stack (${EIC_CONTAINER}) through eic-shell.
+
+Host-only (no container):
+  info                      pinned tag, workspace, eic-shell in use
+  paths                     plugin root, reference/, templates/, workspace
+  doctor [--tag T]          check runtime, cvmfs, disk, memory, existing eic-shells
+Setup:
+  install [--tag T] [--allow-download]
+                            install eic-shell for tag T (default ${EIC_TAG}) into the
+                            plugin data dir; refuses a non-cvmfs (~13 GB) pull
+                            without --allow-download
+  init [--tag T] [--eic-shell PATH] [--allow-download] [--force]
+                            make the current folder a workspace pinned to one tag
+Container:
+  smoke                     check tools and detector geometry inside the container
+  exec <cmd...>             run a command in the container (one quoted string runs
+                            through bash, so pipes and ; work)
+  shell                     interactive eic-shell (for a human terminal)
+Workflow (run folders under study/<name>/runs/<id>/, recorded in config.json):
+  simulate <study> [--config C] [--events N] [--seed S] [--reconstruct]
+           (--gun P --momentum MIN[:MAX] (--theta MIN:MAX | --eta=MIN:MAX) [--phi MIN:MAX]
+            [--multiplicity M] | --input FILE_OR_ROOT_URL [--skip K])
+                            npsim (C defaults to epic_craterlake; GeV, deg); more
+                            than 1000 events needs --large
+  reconstruct <run-dir>     eicrecon on the run's sim output, same detector config
+  analyze <run-dir>         summary.json + PNG plots (gun dp/p, Q2 vs truth)
+  reconstruct and simulate --reconstruct also take:
+    --plugins A,B           load your plugins from dev/ (refused if stale or unbuilt);
+                            their histograms go to <run dir>/hists.root
+    --set KEY=VALUE         an eicrecon parameter (repeatable)
+    --keep COLL,...         also write these collections to reco.edm4eic.root
+Feedback (an issue about this plugin on github.com/${FEEDBACK_REPO}):
+  feedback [<run-dir>] [--title T]
+                            write a scrubbed draft to feedback/ (versions, the run's
+                            stages and log tail; no paths, hosts, emails or data)
+  feedback --send <draft>   after the user approved it: file it with gh if logged in,
+                            otherwise print a link that opens it on GitHub
+Developer (code under dev/ in the workspace):
+  dev new-plugin <name> [--factory]
+                            start an EICrecon plugin in dev/plugins/<name>/ (an analysis
+                            processor, or a factory that makes a new collection)
+  dev build <plugin> [-j N] build and install it against the image's EICrecon
+  dev get epic|eicrecon [--ref R] [--url URL]
+                            clone the geometry into dev/epic or EICrecon into
+                            dev/EICrecon (default: the image's version; --url for a
+                            fork, https only)
+  dev build epic|eicrecon [-j N]
+                            build into dev/<it>/install (about 2 min for epic, 11 min
+                            for EICrecon, with -j 2)
+  dev overlaps --config C   Geant4 overlap check of one dev/epic config
+  dev display --config C    export one dev/epic config for the web geometry viewer
+  dev status                list dev/epic, dev/EICrecon and plugins: ready, not built, or stale
+  simulate ... --dev epic   simulate on dev/epic; reconstruct <run> then uses it too
+  ... --reconstruct --dev eicrecon, reconstruct <run> --dev eicrecon
+                            reconstruct with dev/EICrecon (not with --plugins)
+EOF
+}
+
+sub="${1:-help}"; shift || true
+case "${sub}" in
+  info)    cmd_info "$@" ;;
+  paths)   cmd_paths "$@" ;;
+  doctor)  cmd_doctor "$@" ;;
+  install) cmd_install "$@" ;;
+  init)    cmd_init "$@" ;;
+  exec)    cmd_exec "$@" ;;
+  shell)   cmd_shell "$@" ;;
+  smoke)   cmd_smoke "$@" ;;
+  simulate)    cmd_simulate "$@" ;;
+  reconstruct) cmd_reconstruct "$@" ;;
+  analyze)     cmd_analyze "$@" ;;
+  dev)         cmd_dev "$@" ;;
+  feedback)    cmd_feedback "$@" ;;
+  help|-h|--help) usage ;;
+  *) usage >&2; die "unknown subcommand: ${sub}" ;;
+esac

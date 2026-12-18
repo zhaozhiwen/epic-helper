@@ -1,0 +1,13 @@
+{
+  "name": "epic-helper",
+  "owner": {
+    "name": "Zhiwen Zhao"
+  },
+  "plugins": [
+    {
+      "name": "epic-helper",
+      "source": "./",
+      "description": "Run the ePIC (EIC) software stack from plain language: pinned eic-shell setup, then simulation, reconstruction and analysis through one wrapper (scripts/epic-run). Claude Code and Codex CLI."
+    }
+  ]
+}

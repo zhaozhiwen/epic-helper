@@ -1,0 +1,12 @@
+runs/
+*.root
+*.hepmc
+*.hepmc3*
+*.edm4hep.root
+*.edm4eic.root
+__pycache__/
+dev/**/build/
+dev/EICrecon_MY/
+dev/epic/install/
+dev/checks/
+feedback/

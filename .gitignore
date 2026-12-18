@@ -1,0 +1,31 @@
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Maintainer-only docs
+BUILD_LOG.md
+BACKLOG.md
+PLAN.md
+
+# Never commit data or images
+*.sif
+*.root
+*.hepmc
+*.hepmc3*
+/runs/
+/study/
+/.epic-workspace
+
+# Test cache
+/.test-cache/
+/templates/eic-shell/
+
+# Per-user Claude Code local settings
+.claude/settings.local.json

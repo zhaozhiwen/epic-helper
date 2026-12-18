@@ -1,0 +1,10 @@
+{
+  "name": "epic-helper",
+  "description": "Run the ePIC (EIC) software stack from plain language: an orchestrator skill drives scripts/epic-run, which sets up a pinned eic-shell (eic_xl stable tag) and runs commands in the container. Works on Claude Code and Codex CLI.",
+  "version": "0.0.1",
+  "author": {
+    "name": "Zhiwen Zhao"
+  },
+  "keywords": ["epic", "eic", "electron-ion-collider", "eic-shell", "npsim", "eicrecon", "dd4hep", "geant4", "nuclear-physics", "apptainer"],
+  "license": "MIT"
+}
