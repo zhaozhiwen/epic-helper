@@ -66,6 +66,7 @@ The trace was checked inside the container with `env -u DETECTOR_PATH -u DETECTO
 - **Verified at run time:** `26.12.0-stable`, `26.09.0-stable` and `nightly` (where `DETECTOR_VERSION=...=main`).
 - **Same scripts on disk** (`99-zz_jug_env.sh`, the `LD_LIBRARY_PATH` reset in `a00_cleanup.sh`, `z21_epic_main.sh`, and the second sourcing by the entry point): every stable tag checked from `26.06.0` to `26.12.0`.
 - **Not checked:** Docker (macOS) and images from before 26.06.
+- **Seen in the wild (2026-12-18):** a fresh Claude Code session with no epic-helper hit this through `./eic-shell -- 'npsim ...'` on `nightly`. It concluded that the nightly geometry was broken and sourced `/opt/detector/epic-26.12.0/bin/thisepic.sh`, which brought the libraries back but mixed the nightly software with the 26.12.0 geometry (see `reference/eic-skills.md`). The same nightly geometry runs under plain `apptainer exec`.
 - **Users who follow the tutorials** run `source /opt/detector/epic-main/bin/thisepic.sh` by hand, which restores the libraries. That probably hides the bug, but it also gives them **epic-main** geometry instead of the release that matches their image.
 
 ### Workaround

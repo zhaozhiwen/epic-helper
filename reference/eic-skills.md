@@ -45,7 +45,7 @@ The plugin was tested as a new user would meet it. A fresh Claude Code (2.1.352)
 
 **Scenario 1: setup and a pi+ study. It worked in about 6 min, but the plugin played no part.** The requests were "Set up the ePIC software in this folder", then 10 pi+ at 5 GeV, theta 80–100°, with reconstruction and the momentum resolution. No eic-skills skill loaded, because none covers setup or simulation, and the base model did the rest:
 - **Setup:** it read and ran the official installer, which took 1.7 min. It installed the `eic_xl:nightly` image without asking the user.
-- **Broken default geometry:** in the nightly image (cvmfs, Dec 11), npsim fails on the default `epic.xml` with `Failed to locate plugin epic_FileLoader ... bad any_cast`. The session switched to `/opt/detector/epic-26.12.0` in the same image and said so. It then ran the nightly npsim and eicrecon against that geometry without flagging the version mix. This error was seen once and is not yet reproduced by hand.
+- **Hit upstream bug 1:** npsim through `./eic-shell -- '...'` failed with `Failed to locate plugin epic_FileLoader ... bad any_cast`. This is [`docs/BUG.md`](../docs/BUG.md) entry 1: the launcher drops the epic libraries from `LD_LIBRARY_PATH`. It affects every tag, and it is not the nightly geometry, which runs under plain `apptainer exec` (verified, run, 2026-12-18, 1 event). The session concluded that the nightly geometry was broken and sourced `/opt/detector/epic-26.12.0/bin/thisepic.sh`. That restored the libraries but ran nightly npsim and eicrecon against the 26.12.0 geometry, a version mix it did not flag.
 - **Run:** it wrote `run_sim.sh` (npsim and eicrecon, seed 12345) and `momres.py`, which matches tracks to truth through the association branches. It reported σ(dp/p) = 0.40 ± 0.10 % from 9 of 10 tracks, which agrees with epic-helper's σ68 = 0.34 % on the same request.
 - **Missing:** compared with epic-helper there was no plan to approve, no pinned tag and no run record. The output sat in a loose folder, with eicrecon's `calibrations/`, `fieldmaps/` and `gdml/` caches mixed in.
 
@@ -60,6 +60,6 @@ The plugin was tested as a new user would meet it. A fresh Claude Code (2.1.352)
 - **Value:** eic/skills adds value only where a skill is concrete. `lambda-fit` steered the procedure and its checks well, but a fresh install cannot run it without the servers, and on Docker-less clusters the shipped configs don't apply.
 - **Generic skills:** the 7 other skills are checklists with no commands, and they had no effect on a user request.
 - **What epic-helper should take from this:**
-  - *Its advantages show up mostly around the run:* the pinned tag (which avoided the broken nightly), the plan gate, and the run record. The base model alone produces a correct gun-study number.
+  - *Its advantages show up mostly around the run:* the pinned tag, the bug-1 workaround in `epic-run` (without it, the base model misread the failure and mixed versions), the plan gate, and the run record. The base model alone produces a correct gun-study number.
   - *An MCP route for remote data would need the setup handled for the user:* the apptainer `.mcp.json` above, the restart warning, and the sandbox rules.
 
